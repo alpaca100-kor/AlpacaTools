@@ -294,6 +294,7 @@ $("sourceMode").addEventListener("change", () => {
   $("slideshowAudioField").classList.toggle("ec-hidden", !imageMode);
   $("audioVolumeField").classList.toggle("ec-hidden", !imageMode);
   stopPreviewAnimation();
+  slideshowAudio.pause();
   previewCanvas.classList.add("ec-hidden");
   video.classList.toggle("ec-hidden", imageMode);
   if (imageMode) {
@@ -409,6 +410,13 @@ async function exportMp4() {
     const sourceStream = !imageMode ? (video.captureStream ? video.captureStream() : video.mozCaptureStream()) : null;
     let audioStream = sourceStream;
     if (imageMode && audioUrl) {
+      await new Promise((resolve, reject) => {
+        if (slideshowAudio.readyState >= 1) resolve();
+        else {
+          slideshowAudio.addEventListener("loadedmetadata", resolve, {once:true});
+          slideshowAudio.addEventListener("error", () => reject(new Error("오디오 파일을 읽을 수 없습니다.")), {once:true});
+        }
+      });
       slideshowAudio.pause();
       slideshowAudio.currentTime = 0;
       slideshowAudio.loop = true;
