@@ -15,7 +15,7 @@
 .ec-panel h2{font-size:17px;margin:0 0 14px}
 .ec-preview{background:#111;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;position:relative}
 #previewVideo{display:block;width:100%;height:100%;object-fit:contain;background:#111}
-#previewCanvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#111}
+#previewCanvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#111;pointer-events:none}
 .ec-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ddd;text-align:center;padding:20px;pointer-events:none}
 .ec-placeholder strong{font-size:15px}.ec-placeholder span{font-size:12px;color:#aaa}
 .ec-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
@@ -235,66 +235,69 @@ function prepareImageCanvas(canvas) {
   canvas.width = Math.max(2, Math.round(first.naturalWidth * scale / 2) * 2);
   canvas.height = Math.max(2, Math.round(first.naturalHeight * scale / 2) * 2);
 }
+function prepareVideoCanvas(canvas) {
+  const scale = Math.min(1, 1920 / video.videoWidth);
+  canvas.width = Math.max(2, Math.round(video.videoWidth * scale / 2) * 2);
+  canvas.height = Math.max(2, Math.round(video.videoHeight * scale / 2) * 2);
+}
 function stopPreviewAnimation() {
   if (previewAnimation) cancelAnimationFrame(previewAnimation);
   previewAnimation = 0;
 }
 function previewCredits() {
   if (imageMode) { previewSlideshow(); return; }
-  if (!video.src) return;
+  if (!video.src || !video.videoWidth || !video.videoHeight) return;
   stopPreviewAnimation();
+  video.pause();
+  prepareVideoCanvas(previewCanvas);
+  const ctx = previewCanvas.getContext("2d", {alpha:false});
   const settings = getSettings();
-  const overlay = document.createElement("div");
-  overlay.id = "creditPreviewOverlay";
-  overlay.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;display:flex;justify-content:center;text-align:center;color:"+settings.color+";font:"+settings.weight+" "+settings.size+"px "+settings.font+";white-space:pre-wrap;line-height:"+settings.spacing+";text-shadow:0 2px 5px #000;padding:0 9%;";
-  overlay.textContent = settings.text;
-  const frame = video.parentElement;
-  frame.appendChild(overlay);
-  const creditDuration = (frame.clientHeight + overlay.scrollHeight) / settings.speed;
+  const lines = getLines(ctx, settings.text, previewCanvas.width * .82);
+  const creditDuration = (previewCanvas.height + lines.length * settings.size * settings.spacing) / settings.speed;
   const backgroundDuration = video.duration || 0;
   const playBackgroundAfterCredits = $("playBackgroundAfterCredits").checked;
   const duration = playBackgroundAfterCredits ? Math.max(creditDuration, backgroundDuration) : creditDuration;
+  previewCanvas.classList.remove("ec-hidden");
+  video.classList.add("ec-hidden");
+  video.currentTime = 0;
+  video.loop = video.duration + 0.05 < duration;
+  video.muted = Boolean(audioUrl);
+  const cleanup = () => {
+    stopPreviewAnimation();
+    video.pause();
+    video.currentTime = 0;
+    video.loop = false;
+    video.muted = false;
+    slideshowAudio.pause();
+    slideshowAudio.currentTime = 0;
+    previewCanvas.classList.add("ec-hidden");
+    video.classList.remove("ec-hidden");
+    setStatus("동영상과 엔딩 크레딧 미리보기가 끝났습니다.", "success");
+  };
   const startPreview = () => {
-    const startAt = performance.now();
-    video.loop = video.duration + 0.05 < duration;
-    video.muted = Boolean(audioUrl);
-    const cleanup = () => {
-      overlay.remove();
-      stopPreviewAnimation();
-      video.loop = false;
-      video.pause();
-      slideshowAudio.pause();
-      slideshowAudio.currentTime = 0;
-      video.muted = false;
-    };
     if (audioUrl) {
       slideshowAudio.currentTime = 0;
       slideshowAudio.loop = true;
       slideshowAudio.volume = Number($("audioVolume").value) / 100;
-      slideshowAudio.play().catch(() => setStatus("영상 미리보기는 시작했지만 외부 오디오 자동 재생이 차단되었습니다. 다시 미리보기를 눌러주세요.", "error"));
+      slideshowAudio.play().catch(() => setStatus("미리보기는 시작했지만 외부 오디오 자동 재생이 차단되었습니다. 다시 미리보기를 눌러주세요.", "error"));
     }
-    const update = () => {
+    const startAt = performance.now();
+    const render = () => {
       const elapsed = (performance.now() - startAt) / 1000;
-      overlay.style.transform = "translateY(" + (frame.clientHeight - elapsed * settings.speed) + "px)";
+      drawFrame(ctx, previewCanvas, elapsed, settings, elapsed < creditDuration);
       if (elapsed >= duration) { cleanup(); return; }
-      if (!video.paused) previewAnimation = requestAnimationFrame(update);
-      else {
-        overlay.remove(); stopPreviewAnimation(); video.loop = false;
-        slideshowAudio.pause(); slideshowAudio.currentTime = 0; video.muted = false;
-      }
+      if (video.paused) { cleanup(); return; }
+      previewAnimation = requestAnimationFrame(render);
     };
-    previewAnimation = requestAnimationFrame(update);
-    video.addEventListener("pause", () => {
-      if (video.loop) {
-        overlay.remove(); stopPreviewAnimation(); video.loop = false;
-        slideshowAudio.pause(); slideshowAudio.currentTime = 0; video.muted = false;
-      }
-    }, {once:true});
+    render();
   };
-  video.currentTime = 0;
-  const playPromise = video.play();
-  if (playPromise) playPromise.then(startPreview).catch(() => overlay.remove());
-  else startPreview();
+  video.play().then(startPreview).catch(error => {
+    previewCanvas.classList.add("ec-hidden");
+    video.classList.remove("ec-hidden");
+    video.loop = false;
+    video.muted = false;
+    setStatus("동영상 미리보기를 시작하지 못했습니다: " + (error.message || error), "error");
+  });
 }
 function setSourceReady(message) {
   placeholder.classList.add("ec-hidden");
