@@ -548,7 +548,7 @@ async function convertToMp4(webmBlob) {
     progress.value = Math.max(0, Math.min(100, value * 100));
     setStatus("MP4 인코딩 중: " + Math.floor(value * 100) + "%");
   });
-  const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd";
+  const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
   await ffmpeg.load({
     coreURL: await toBlobURL(base + "/ffmpeg-core.js", "text/javascript"),
     wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm"),
