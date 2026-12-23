@@ -15,6 +15,7 @@
 .ec-panel h2{font-size:17px;margin:0 0 14px}
 .ec-preview{background:#111;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;position:relative}
 #previewVideo{display:block;width:100%;height:100%;object-fit:contain;background:#111}
+#previewCanvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;background:#111}
 .ec-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ddd;text-align:center;padding:20px;pointer-events:none}
 .ec-placeholder strong{font-size:15px}.ec-placeholder span{font-size:12px;color:#aaa}
 .ec-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
@@ -49,6 +50,7 @@
       <h2>영상 미리보기</h2>
       <div class="ec-preview">
         <video id="previewVideo" playsinline controls></video>
+        <canvas id="previewCanvas" class="ec-hidden"></canvas>
         <div class="ec-placeholder" id="placeholder"><strong>원본 영상을 불러오세요.</strong><span>영상은 서버에 업로드되지 않고 브라우저에서 처리됩니다.</span></div>
       </div>
       <div class="ec-controls">
@@ -64,8 +66,21 @@
     <aside class="ec-panel">
       <h2>크레딧 설정</h2>
       <div class="ec-field">
+        <label for="sourceMode">배경 소스</label>
+        <select id="sourceMode"><option value="video" selected>동영상</option><option value="images">이미지 슬라이드쇼</option></select>
+      </div>
+      <div class="ec-field" id="videoSourceField">
         <label for="videoFile">원본 영상 파일</label>
         <input id="videoFile" type="file" accept="video/*">
+      </div>
+      <div class="ec-field ec-hidden" id="imageSourceField">
+        <label for="imageFiles">슬라이드쇼 이미지 (여러 장 선택 가능)</label>
+        <input id="imageFiles" type="file" accept="image/*" multiple>
+        <p class="ec-note">선택한 순서대로 이미지가 전환됩니다. 파일 선택 창에서 여러 이미지를 한 번에 선택할 수 있습니다.</p>
+      </div>
+      <div class="ec-field ec-hidden" id="slideDurationField">
+        <label for="slideDuration">이미지 한 장 표시 시간 (초)</label>
+        <select id="slideDuration"><option value="2">2초</option><option value="3" selected>3초</option><option value="4">4초</option><option value="5">5초</option><option value="7">7초</option><option value="10">10초</option></select>
       </div>
       <div class="ec-field">
         <label for="creditText">엔딩 크레딧 문구</label>
@@ -115,7 +130,11 @@ THE END</textarea>
 "use strict";
 const $ = id => document.getElementById(id);
 const video = $("previewVideo");
+const previewCanvas = $("previewCanvas");
 const fileInput = $("videoFile");
+const imageInput = $("imageFiles");
+let imageAssets = [];
+let imageMode = false;
 const placeholder = $("placeholder");
 const statusBox = $("status");
 const progress = $("progress");
@@ -178,7 +197,14 @@ function drawFrame(ctx, canvas, elapsed, settings) {
   const w = canvas.width, h = canvas.height;
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, w, h);
-  if (video.readyState >= 2) {
+  if (imageMode && imageAssets.length) {
+    const seconds = Number($("slideDuration").value) || 3;
+    const asset = imageAssets[Math.floor(elapsed / seconds) % imageAssets.length];
+    const iw = asset.image.naturalWidth, ih = asset.image.naturalHeight;
+    const scale = Math.min(w / iw, h / ih);
+    const dw = iw * scale, dh = ih * scale;
+    ctx.drawImage(asset.image, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  } else if (video.readyState >= 2) {
     const vw = video.videoWidth, vh = video.videoHeight;
     const scale = Math.min(w / vw, h / vh);
     const dw = vw * scale, dh = vh * scale;
@@ -186,11 +212,18 @@ function drawFrame(ctx, canvas, elapsed, settings) {
   }
   return drawCredits(ctx, w, h, elapsed, settings);
 }
+function prepareImageCanvas(canvas) {
+  const first = imageAssets[0].image;
+  const scale = Math.min(1, 1920 / first.naturalWidth);
+  canvas.width = Math.max(2, Math.round(first.naturalWidth * scale / 2) * 2);
+  canvas.height = Math.max(2, Math.round(first.naturalHeight * scale / 2) * 2);
+}
 function stopPreviewAnimation() {
   if (previewAnimation) cancelAnimationFrame(previewAnimation);
   previewAnimation = 0;
 }
 function previewCredits() {
+  if (imageMode) { previewSlideshow(); return; }
   if (!video.src) return;
   stopPreviewAnimation();
   const settings = getSettings();
@@ -227,6 +260,54 @@ function previewCredits() {
   if (playPromise) playPromise.then(startPreview).catch(() => overlay.remove());
   else startPreview();
 }
+function setSourceReady(message) {
+  placeholder.classList.add("ec-hidden");
+  $("restartBtn").disabled = false;
+  $("previewBtn").disabled = false;
+  $("exportBtn").disabled = false;
+  downloadArea.style.display = "none";
+  if (outputUrl) { URL.revokeObjectURL(outputUrl); outputUrl = ""; }
+  setStatus(message, "success");
+}
+function clearImages() {
+  imageAssets.forEach(asset => URL.revokeObjectURL(asset.url));
+  imageAssets = [];
+}
+$("sourceMode").addEventListener("change", () => {
+  imageMode = $("sourceMode").value === "images";
+  $("videoSourceField").classList.toggle("ec-hidden", imageMode);
+  $("imageSourceField").classList.toggle("ec-hidden", !imageMode);
+  $("slideDurationField").classList.toggle("ec-hidden", !imageMode);
+  stopPreviewAnimation();
+  previewCanvas.classList.add("ec-hidden");
+  video.classList.toggle("ec-hidden", imageMode);
+  if (imageMode) {
+    video.pause();
+    setStatus(imageAssets.length ? imageAssets.length + "장의 이미지가 준비되었습니다." : "슬라이드쇼에 사용할 이미지를 선택하세요.");
+    const ready = imageAssets.length > 0;
+    $("restartBtn").disabled = !ready; $("previewBtn").disabled = !ready; $("exportBtn").disabled = !ready;
+  } else {
+    const ready = Boolean(video.src);
+    placeholder.classList.toggle("ec-hidden", ready);
+    $("restartBtn").disabled = !ready; $("previewBtn").disabled = !ready; $("exportBtn").disabled = !ready;
+    setStatus(ready ? "영상이 준비되었습니다. 크레딧 문구와 설정을 확인하세요." : "먼저 원본 영상 파일을 선택하세요.");
+  }
+});
+imageInput.addEventListener("change", async () => {
+  clearImages();
+  const files = Array.from(imageInput.files || []).filter(file => file.type.startsWith("image/"));
+  if (!files.length) { setStatus("이미지 파일을 선택해주세요.", "error"); return; }
+  try {
+    imageAssets = await Promise.all(files.map(file => new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file); const img = new Image();
+      img.onload = () => resolve({image:img,url,name:file.name});
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(file.name + " 이미지를 읽지 못했습니다.")); };
+      img.src = url;
+    })));
+    imageMode = true; $("sourceMode").value = "images"; $("sourceMode").dispatchEvent(new Event("change"));
+    setSourceReady(imageAssets.length + "장의 이미지가 준비되었습니다. 선택한 순서대로 " + $("slideDuration").value + "초씩 표시됩니다.");
+  } catch (error) { clearImages(); setStatus(error.message, "error"); }
+});
 fileInput.addEventListener("change", () => {
   const file = fileInput.files && fileInput.files[0];
   if (!file) return;
@@ -235,15 +316,30 @@ fileInput.addEventListener("change", () => {
   sourceUrl = URL.createObjectURL(file);
   video.src = sourceUrl;
   video.load();
-  placeholder.classList.add("ec-hidden");
-  $("restartBtn").disabled = false;
-  $("previewBtn").disabled = false;
-  $("exportBtn").disabled = false;
-  downloadArea.style.display = "none";
-  if (outputUrl) { URL.revokeObjectURL(outputUrl); outputUrl = ""; }
-  setStatus("영상이 준비되었습니다. 크레딧 문구와 설정을 확인하세요.", "success");
+  imageMode = false; $("sourceMode").value = "video"; $("sourceMode").dispatchEvent(new Event("change"));
+  setSourceReady("영상이 준비되었습니다. 크레딧 문구와 설정을 확인하세요.");
 });
-$("restartBtn").addEventListener("click", () => { video.pause(); video.currentTime = 0; stopPreviewAnimation(); });
+function previewSlideshow() {
+  if (!imageAssets.length) return;
+  stopPreviewAnimation(); video.pause(); video.classList.add("ec-hidden"); previewCanvas.classList.remove("ec-hidden");
+  prepareImageCanvas(previewCanvas);
+  const ctx = previewCanvas.getContext("2d"), settings = getSettings();
+  const lines = getLines(ctx, settings.text, previewCanvas.width * .82);
+  const duration = (previewCanvas.height + lines.length * settings.size * settings.spacing) / settings.speed;
+  const startAt = performance.now();
+  const render = () => {
+    const elapsed = (performance.now() - startAt) / 1000;
+    drawFrame(ctx, previewCanvas, elapsed, settings);
+    if (elapsed >= duration) { stopPreviewAnimation(); setStatus("슬라이드쇼와 엔딩 크레딧 미리보기가 끝났습니다.", "success"); return; }
+    previewAnimation = requestAnimationFrame(render);
+  };
+  render();
+}
+$("restartBtn").addEventListener("click", () => {
+  stopPreviewAnimation();
+  if (imageMode) { previewCanvas.classList.add("ec-hidden"); setStatus("슬라이드쇼 처음 상태로 돌아왔습니다."); }
+  else { video.pause(); video.currentTime = 0; }
+});
 $("previewBtn").addEventListener("click", previewCredits);
 
 async function exportMp4() {
@@ -254,26 +350,32 @@ async function exportMp4() {
   progress.classList.remove("ec-hidden");
   progress.value = 0;
   downloadArea.style.display = "none";
-  setStatus("영상과 크레딧을 실시간으로 합성하고 있습니다. 영상 길이만큼 재생 시간이 필요합니다.");
+  setStatus(imageMode ? "이미지 슬라이드쇼와 크레딧을 합성하고 있습니다." : "영상과 크레딧을 실시간으로 합성하고 있습니다.");
   let recorder;
   let canvasStream;
   let combinedStream;
   let chunks = [];
   try {
-    await new Promise((resolve, reject) => {
-      if (video.readyState >= 1) resolve();
-      else { video.addEventListener("loadedmetadata", resolve, {once:true}); video.addEventListener("error", reject, {once:true}); }
-    });
+    if (imageMode) { if (!imageAssets.length) throw new Error("슬라이드쇼 이미지를 먼저 선택해주세요."); }
+    else {
+      await new Promise((resolve, reject) => {
+        if (video.readyState >= 1) resolve();
+        else { video.addEventListener("loadedmetadata", resolve, {once:true}); video.addEventListener("error", reject, {once:true}); }
+      });
+    }
     const canvas = document.createElement("canvas");
     const maxWidth = 1920;
-    const scale = Math.min(1, maxWidth / video.videoWidth);
-    canvas.width = Math.max(2, Math.round(video.videoWidth * scale / 2) * 2);
-    canvas.height = Math.max(2, Math.round(video.videoHeight * scale / 2) * 2);
+    if (imageMode) prepareImageCanvas(canvas);
+    else {
+      const scale = Math.min(1, maxWidth / video.videoWidth);
+      canvas.width = Math.max(2, Math.round(video.videoWidth * scale / 2) * 2);
+      canvas.height = Math.max(2, Math.round(video.videoHeight * scale / 2) * 2);
+    }
     const ctx = canvas.getContext("2d", {alpha:false});
     const settings = getSettings();
     canvasStream = canvas.captureStream(30);
-    const sourceStream = video.captureStream ? video.captureStream() : video.mozCaptureStream();
-    const audioTracks = sourceStream.getAudioTracks();
+    const sourceStream = !imageMode ? (video.captureStream ? video.captureStream() : video.mozCaptureStream()) : null;
+    const audioTracks = sourceStream ? sourceStream.getAudioTracks() : [];
     combinedStream = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
     const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find(type => MediaRecorder.isTypeSupported(type));
     if (!mime) throw new Error("이 브라우저는 영상 녹화를 지원하지 않습니다.");
@@ -281,13 +383,10 @@ async function exportMp4() {
     recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
     recorder.onerror = event => reject(event.error || new Error("영상 녹화 중 오류가 발생했습니다."));
     video.pause();
-    if (video.currentTime > 0.05) {
-      await new Promise(resolve => {
-        video.addEventListener("seeked", resolve, {once:true});
-        video.currentTime = 0;
-      });
-    } else {
-      video.currentTime = 0;
+    if (!imageMode) {
+      if (video.currentTime > 0.05) {
+        await new Promise(resolve => { video.addEventListener("seeked", resolve, {once:true}); video.currentTime = 0; });
+      } else video.currentTime = 0;
     }
     let raf = 0;
     const creditLines = getLines(ctx, settings.text, canvas.width * .82);
@@ -314,9 +413,7 @@ async function exportMp4() {
     };
     drawFrame(ctx, canvas, 0, settings);
     recorder.start(1000);
-    video.playbackRate = 1;
-    video.loop = true;
-    await video.play();
+    if (!imageMode) { video.playbackRate = 1; video.loop = true; await video.play(); }
     startAt = performance.now();
     await new Promise((resolve, reject) => {
       const tick = () => {
@@ -389,6 +486,7 @@ video.addEventListener("loadedmetadata", () => {
 window.addEventListener("beforeunload", () => {
   stopPreviewAnimation();
   if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+  clearImages();
   if (outputUrl) URL.revokeObjectURL(outputUrl);
 });
 </script>
