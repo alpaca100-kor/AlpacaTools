@@ -82,6 +82,15 @@
         <label for="slideDuration">이미지 한 장 표시 시간 (초)</label>
         <select id="slideDuration"><option value="2">2초</option><option value="3" selected>3초</option><option value="4">4초</option><option value="5">5초</option><option value="7">7초</option><option value="10">10초</option></select>
       </div>
+      <div class="ec-field ec-hidden" id="slideshowAudioField">
+        <label for="slideshowAudio">슬라이드쇼 배경 오디오 (선택)</label>
+        <input id="slideshowAudio" type="file" accept="audio/*">
+        <p class="ec-note">MP3, WAV, M4A 등 브라우저에서 재생할 수 있는 오디오 파일을 선택하세요. 오디오가 짧으면 크레딧이 끝날 때까지 반복되며, 길면 영상 종료 시 잘립니다.</p>
+      </div>
+      <div class="ec-field ec-hidden" id="audioVolumeField">
+        <label for="audioVolume">배경 오디오 음량</label>
+        <div class="ec-range"><input id="audioVolume" type="range" min="0" max="100" value="70"><output id="audioVolumeValue">70%</output></div>
+      </div>
       <div class="ec-field">
         <label for="creditText">엔딩 크레딧 문구</label>
         <textarea id="creditText" placeholder="기획&#10;알파카 팀장&#10;&#10;제작&#10;알파카의 지식보관소&#10;&#10;Special Thanks&#10;모든 시청자 여러분">기획
@@ -133,6 +142,10 @@ const video = $("previewVideo");
 const previewCanvas = $("previewCanvas");
 const fileInput = $("videoFile");
 const imageInput = $("imageFiles");
+const audioInput = $("slideshowAudio");
+const slideshowAudio = new Audio();
+slideshowAudio.preload = "auto";
+let audioUrl = "";
 let imageAssets = [];
 let imageMode = false;
 const placeholder = $("placeholder");
@@ -278,6 +291,8 @@ $("sourceMode").addEventListener("change", () => {
   $("videoSourceField").classList.toggle("ec-hidden", imageMode);
   $("imageSourceField").classList.toggle("ec-hidden", !imageMode);
   $("slideDurationField").classList.toggle("ec-hidden", !imageMode);
+  $("slideshowAudioField").classList.toggle("ec-hidden", !imageMode);
+  $("audioVolumeField").classList.toggle("ec-hidden", !imageMode);
   stopPreviewAnimation();
   previewCanvas.classList.add("ec-hidden");
   video.classList.toggle("ec-hidden", imageMode);
@@ -327,23 +342,40 @@ function previewSlideshow() {
   const lines = getLines(ctx, settings.text, previewCanvas.width * .82);
   const duration = (previewCanvas.height + lines.length * settings.size * settings.spacing) / settings.speed;
   const startAt = performance.now();
+  slideshowAudio.pause();
+  if (audioUrl) { slideshowAudio.currentTime = 0; slideshowAudio.loop = true; slideshowAudio.volume = Number($("audioVolume").value) / 100; slideshowAudio.play().catch(() => setStatus("미리보기는 시작했지만 오디오 자동 재생이 차단되었습니다. 다시 미리보기를 눌러주세요.", "error")); }
   const render = () => {
     const elapsed = (performance.now() - startAt) / 1000;
     drawFrame(ctx, previewCanvas, elapsed, settings);
-    if (elapsed >= duration) { stopPreviewAnimation(); setStatus("슬라이드쇼와 엔딩 크레딧 미리보기가 끝났습니다.", "success"); return; }
+    if (elapsed >= duration) { stopPreviewAnimation(); slideshowAudio.pause(); slideshowAudio.currentTime = 0; setStatus("슬라이드쇼와 엔딩 크레딧 미리보기가 끝났습니다.", "success"); return; }
     previewAnimation = requestAnimationFrame(render);
   };
   render();
 }
 $("restartBtn").addEventListener("click", () => {
   stopPreviewAnimation();
-  if (imageMode) { previewCanvas.classList.add("ec-hidden"); setStatus("슬라이드쇼 처음 상태로 돌아왔습니다."); }
+  if (imageMode) { slideshowAudio.pause(); slideshowAudio.currentTime = 0; previewCanvas.classList.add("ec-hidden"); setStatus("슬라이드쇼 처음 상태로 돌아왔습니다."); }
   else { video.pause(); video.currentTime = 0; }
+});
+audioInput.addEventListener("change", () => {
+  const file = audioInput.files && audioInput.files[0];
+  if (!file) return;
+  if (!file.type.startsWith("audio/")) { setStatus("오디오 파일을 선택해주세요.", "error"); return; }
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  audioUrl = URL.createObjectURL(file);
+  slideshowAudio.src = audioUrl;
+  slideshowAudio.load();
+  setStatus("배경 오디오가 준비되었습니다: " + file.name, "success");
+});
+$("audioVolume").addEventListener("input", () => {
+  const value = Number($("audioVolume").value);
+  $("audioVolumeValue").textContent = value + "%";
+  slideshowAudio.volume = value / 100;
 });
 $("previewBtn").addEventListener("click", previewCredits);
 
 async function exportMp4() {
-  if (exporting || !video.src) return;
+  if (exporting || (!imageMode && !video.src) || (imageMode && !imageAssets.length)) return;
   exporting = true;
   $("exportBtn").disabled = true;
   $("previewBtn").disabled = true;
@@ -375,7 +407,16 @@ async function exportMp4() {
     const settings = getSettings();
     canvasStream = canvas.captureStream(30);
     const sourceStream = !imageMode ? (video.captureStream ? video.captureStream() : video.mozCaptureStream()) : null;
-    const audioTracks = sourceStream ? sourceStream.getAudioTracks() : [];
+    let audioStream = sourceStream;
+    if (imageMode && audioUrl) {
+      slideshowAudio.pause();
+      slideshowAudio.currentTime = 0;
+      slideshowAudio.loop = true;
+      slideshowAudio.volume = Number($("audioVolume").value) / 100;
+      audioStream = slideshowAudio.captureStream ? slideshowAudio.captureStream() : (slideshowAudio.mozCaptureStream ? slideshowAudio.mozCaptureStream() : null);
+      if (!audioStream) throw new Error("이 브라우저는 오디오 캡처를 지원하지 않습니다. Chrome 또는 Edge 최신 버전을 이용해주세요.");
+    }
+    const audioTracks = audioStream ? audioStream.getAudioTracks() : [];
     combinedStream = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
     const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find(type => MediaRecorder.isTypeSupported(type));
     if (!mime) throw new Error("이 브라우저는 영상 녹화를 지원하지 않습니다.");
@@ -414,6 +455,7 @@ async function exportMp4() {
     drawFrame(ctx, canvas, 0, settings);
     recorder.start(1000);
     if (!imageMode) { video.playbackRate = 1; video.loop = true; await video.play(); }
+    else if (audioUrl) await slideshowAudio.play();
     startAt = performance.now();
     await new Promise((resolve, reject) => {
       const tick = () => {
@@ -429,6 +471,7 @@ async function exportMp4() {
     cancelAnimationFrame(raf);
     video.loop = false;
     video.pause();
+    slideshowAudio.pause();
     drawFrame(ctx, canvas, creditDuration, settings);
     await new Promise(resolve => { recorder.addEventListener("stop", resolve, {once:true}); recorder.stop(); });
     progress.value = 100;
@@ -443,11 +486,13 @@ async function exportMp4() {
     if (recorder && recorder.state !== "inactive") recorder.stop();
     if (combinedStream) combinedStream.getTracks().forEach(track => track.stop());
     if (canvasStream) canvasStream.getTracks().forEach(track => track.stop());
+    slideshowAudio.pause();
     video.pause();
     video.currentTime = 0;
     exporting = false;
-    $("exportBtn").disabled = !video.src;
-    $("previewBtn").disabled = !video.src;
+    const ready = imageMode ? imageAssets.length > 0 : Boolean(video.src);
+    $("exportBtn").disabled = !ready;
+    $("previewBtn").disabled = !ready;
   }
 }
 async function convertToMp4(webmBlob) {
@@ -464,7 +509,7 @@ async function convertToMp4(webmBlob) {
     wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm")
   });
   await ffmpeg.writeFile("input.webm", new Uint8Array(await webmBlob.arrayBuffer()));
-  await ffmpeg.exec(["-i","input.webm","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]);
+  await ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]);
   const data = await ffmpeg.readFile("output.mp4");
   const mp4Blob = new Blob([data.buffer], {type:"video/mp4"});
   if (outputUrl) URL.revokeObjectURL(outputUrl);
@@ -488,6 +533,7 @@ window.addEventListener("beforeunload", () => {
   if (sourceUrl) URL.revokeObjectURL(sourceUrl);
   clearImages();
   if (outputUrl) URL.revokeObjectURL(outputUrl);
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
 });
 </script>
 </body>
