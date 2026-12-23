@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="원본 영상에 영화 엔딩 크레딧처럼 올라가는 문구를 추가하고 MP4로 저장하는 무료 웹앱">
+<title>알파카 엔딩 크레딧</title>
+<link rel="stylesheet" href="../../style.css">
+<style>
+:root{color-scheme:light}
+.ec-wrap{max-width:1100px;margin:0 auto;padding:28px 20px 64px}
+.ec-head{margin-bottom:24px}.ec-head h1{font-size:clamp(26px,4vw,38px);margin:0 0 8px}.ec-head p{color:var(--muted);margin:0}
+.ec-layout{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr);gap:22px;align-items:start}
+.ec-panel{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:18px;min-width:0}
+.ec-panel h2{font-size:17px;margin:0 0 14px}
+.ec-preview{background:#111;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;position:relative}
+#previewVideo{display:block;width:100%;height:100%;object-fit:contain;background:#111}
+.ec-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ddd;text-align:center;padding:20px;pointer-events:none}
+.ec-placeholder strong{font-size:15px}.ec-placeholder span{font-size:12px;color:#aaa}
+.ec-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ec-btn{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:9px 13px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.ec-btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}.ec-btn:disabled{opacity:.45;cursor:not-allowed}
+.ec-field{margin:0 0 15px}.ec-field label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}
+.ec-field input[type=file],.ec-field textarea,.ec-field select,.ec-field input[type=number],.ec-field input[type=color]{width:100%;font:inherit}
+.ec-field textarea{min-height:180px;resize:vertical;padding:11px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink);line-height:1.6}
+.ec-field input[type=file],.ec-field select,.ec-field input[type=number]{padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+.ec-field input[type=color]{height:40px;border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:3px}
+.ec-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.ec-range{display:flex;align-items:center;gap:8px}.ec-range input{min-width:0;flex:1}.ec-range output{width:42px;text-align:right;font-size:12px;color:var(--muted)}
+.ec-note{font-size:12px;line-height:1.55;color:var(--muted);margin:10px 0 0}
+.ec-status{margin-top:12px;padding:11px 12px;border-radius:8px;background:var(--surface);font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.ec-status.error{color:#b42318;background:#fff1f0}.ec-status.success{color:#067647;background:#ecfdf3}
+.ec-progress{width:100%;height:8px;margin-top:10px;accent-color:var(--ink)}
+.ec-download{display:none;margin-top:12px}.ec-download a{font-size:13px;font-weight:700;color:var(--accent)}
+.ec-hidden{display:none!important}
+@media(max-width:800px){.ec-layout{grid-template-columns:1fr}.ec-wrap{padding:22px 14px 48px}}
+@media(max-width:460px){.ec-grid{grid-template-columns:1fr}.ec-panel{padding:14px}}
+</style>
+</head>
+<body>
+<!--#include header-->
+<main class="ec-wrap">
+  <header class="ec-head">
+    <h1>알파카 엔딩 크레딧</h1>
+    <p>영상 위에 영화 엔딩 크레딧처럼 올라가는 문구를 넣고 MP4 파일로 저장합니다.</p>
+  </header>
+  <div class="ec-layout">
+    <section class="ec-panel">
+      <h2>영상 미리보기</h2>
+      <div class="ec-preview">
+        <video id="previewVideo" playsinline controls></video>
+        <div class="ec-placeholder" id="placeholder"><strong>원본 영상을 불러오세요.</strong><span>영상은 서버에 업로드되지 않고 브라우저에서 처리됩니다.</span></div>
+      </div>
+      <div class="ec-controls">
+        <button class="ec-btn" id="restartBtn" type="button" disabled>처음부터</button>
+        <button class="ec-btn" id="previewBtn" type="button" disabled>크레딧 미리보기</button>
+        <button class="ec-btn primary" id="exportBtn" type="button" disabled>MP4 만들기</button>
+      </div>
+      <div class="ec-status" id="status" role="status" aria-live="polite">먼저 원본 영상 파일을 선택하세요.</div>
+      <progress class="ec-progress ec-hidden" id="progress" max="100" value="0"></progress>
+      <div class="ec-download" id="downloadArea"><a id="downloadLink" href="#" download="alpaca-end-credits.mp4">완성된 MP4 다운로드</a></div>
+      <p class="ec-note">영상 길이와 해상도에 따라 변환 시간이 길어질 수 있습니다. MP4 변환은 브라우저 내 FFmpeg 엔진을 사용합니다.</p>
+    </section>
+    <aside class="ec-panel">
+      <h2>크레딧 설정</h2>
+      <div class="ec-field">
+        <label for="videoFile">원본 영상 파일</label>
+        <input id="videoFile" type="file" accept="video/*">
+      </div>
+      <div class="ec-field">
+        <label for="creditText">엔딩 크레딧 문구</label>
+        <textarea id="creditText" placeholder="기획&#10;알파카 팀장&#10;&#10;제작&#10;알파카의 지식보관소&#10;&#10;Special Thanks&#10;모든 시청자 여러분">기획
+알파카 팀장
+
+제작
+알파카의 지식보관소
+
+Special Thanks
+모든 시청자 여러분
+
+THE END</textarea>
+      </div>
+      <div class="ec-grid">
+        <div class="ec-field">
+          <label for="fontFamily">글꼴</label>
+          <select id="fontFamily"><option value="Arial, sans-serif">기본 고딕</option><option value="Georgia, serif">명조 계열</option><option value="monospace">고정폭</option></select>
+        </div>
+        <div class="ec-field">
+          <label for="fontSize">글자 크기</label>
+          <select id="fontSize"><option value="24">24px</option><option value="32">32px</option><option value="40" selected>40px</option><option value="48">48px</option><option value="56">56px</option><option value="64">64px</option></select>
+        </div>
+        <div class="ec-field">
+          <label for="fontColor">글자 색상</label>
+          <input id="fontColor" type="color" value="#ffffff">
+        </div>
+        <div class="ec-field">
+          <label for="fontWeight">굵기</label>
+          <select id="fontWeight"><option value="400">보통</option><option value="600">약간 굵게</option><option value="700" selected>굵게</option></select>
+        </div>
+        <div class="ec-field">
+          <label for="scrollSpeed">스크롤 속도</label>
+          <select id="scrollSpeed"><option value="30">느리게</option><option value="55" selected>보통</option><option value="85">빠르게</option><option value="110">매우 빠르게</option></select>
+        </div>
+        <div class="ec-field">
+          <label for="lineSpacing">줄 간격</label>
+          <select id="lineSpacing"><option value="1.3">좁게</option><option value="1.6" selected>보통</option><option value="2">넓게</option></select>
+        </div>
+      </div>
+      <p class="ec-note">미리보기와 최종 영상에는 동일한 크레딧 설정이 적용됩니다. 문구의 빈 줄은 문단 간격으로 반영됩니다.</p>
+    </aside>
+  </div>
+</main>
+<!--#include footer-->
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const video = $("previewVideo");
+const fileInput = $("videoFile");
+const placeholder = $("placeholder");
+const statusBox = $("status");
+const progress = $("progress");
+const downloadArea = $("downloadArea");
+let sourceUrl = "";
+let outputUrl = "";
+let exporting = false;
+let previewAnimation = 0;
+
+function setStatus(message, type = "") {
+  statusBox.textContent = message;
+  statusBox.className = "ec-status" + (type ? " " + type : "");
+}
+function getSettings() {
+  return {
+    text: $("creditText").value || " ",
+    font: $("fontFamily").value,
+    size: Number($("fontSize").value),
+    color: $("fontColor").value,
+    weight: $("fontWeight").value,
+    speed: Number($("scrollSpeed").value),
+    spacing: Number($("lineSpacing").value)
+  };
+}
+function getLines(ctx, text, maxWidth) {
+  const result = [];
+  for (const paragraph of text.replace(/\r/g, "").split("\n")) {
+    if (!paragraph) { result.push(""); continue; }
+    let line = "";
+    for (const char of paragraph) {
+      const test = line + char;
+      if (line && ctx.measureText(test).width > maxWidth) {
+        result.push(line);
+        line = char;
+      } else line = test;
+    }
+    if (line) result.push(line);
+  }
+  return result;
+}
+function drawCredits(ctx, width, height, elapsed, settings) {
+  ctx.save();
+  ctx.textAlign = "center";
+  ctx.textBaseline = "top";
+  ctx.fillStyle = settings.color;
+  ctx.font = settings.weight + " " + settings.size + "px " + settings.font;
+  ctx.shadowColor = "rgba(0,0,0,.8)";
+  ctx.shadowBlur = Math.max(2, settings.size * .12);
+  const lines = getLines(ctx, settings.text, width * .82);
+  const lineHeight = settings.size * settings.spacing;
+  const totalHeight = lines.length * lineHeight;
+  const y = height - elapsed * settings.speed;
+  lines.forEach((line, index) => {
+    if (line) ctx.fillText(line, width / 2, y + index * lineHeight);
+  });
+  ctx.restore();
+  return y + totalHeight < 0;
+}
+function drawFrame(ctx, canvas, elapsed, settings) {
+  const w = canvas.width, h = canvas.height;
+  ctx.fillStyle = "#000";
+  ctx.fillRect(0, 0, w, h);
+  if (video.readyState >= 2) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    const scale = Math.min(w / vw, h / vh);
+    const dw = vw * scale, dh = vh * scale;
+    ctx.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
+  }
+  return drawCredits(ctx, w, h, elapsed, settings);
+}
+function stopPreviewAnimation() {
+  if (previewAnimation) cancelAnimationFrame(previewAnimation);
+  previewAnimation = 0;
+}
+function previewCredits() {
+  if (!video.src) return;
+  stopPreviewAnimation();
+  const settings = getSettings();
+  const startAt = performance.now();
+  const overlay = document.createElement("div");
+  overlay.id = "creditPreviewOverlay";
+  overlay.style.cssText = "position:absolute;inset:0;overflow:hidden;pointer-events:none;display:flex;justify-content:center;text-align:center;color:"+settings.color+";font:"+settings.weight+" "+settings.size+"px "+settings.font+";white-space:pre-wrap;line-height:"+settings.spacing+";text-shadow:0 2px 5px #000;padding:0 9%;";
+  overlay.textContent = settings.text;
+  const frame = video.parentElement;
+  frame.appendChild(overlay);
+  const update = () => {
+    if (video.paused || video.ended) { overlay.remove(); stopPreviewAnimation(); return; }
+    const elapsed = (performance.now() - startAt) / 1000;
+    overlay.style.transform = "translateY(" + (frame.clientHeight - elapsed * settings.speed) + "px)";
+    if (elapsed * settings.speed > frame.clientHeight + overlay.scrollHeight) { overlay.remove(); stopPreviewAnimation(); return; }
+    previewAnimation = requestAnimationFrame(update);
+  };
+  video.play().then(() => { previewAnimation = requestAnimationFrame(update); }).catch(() => overlay.remove());
+  video.addEventListener("pause", () => { overlay.remove(); stopPreviewAnimation(); }, {once:true});
+}
+fileInput.addEventListener("change", () => {
+  const file = fileInput.files && fileInput.files[0];
+  if (!file) return;
+  if (!file.type.startsWith("video/")) { setStatus("영상 파일을 선택해주세요.", "error"); return; }
+  if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+  sourceUrl = URL.createObjectURL(file);
+  video.src = sourceUrl;
+  video.load();
+  placeholder.classList.add("ec-hidden");
+  $("restartBtn").disabled = false;
+  $("previewBtn").disabled = false;
+  $("exportBtn").disabled = false;
+  downloadArea.style.display = "none";
+  if (outputUrl) { URL.revokeObjectURL(outputUrl); outputUrl = ""; }
+  setStatus("영상이 준비되었습니다. 크레딧 문구와 설정을 확인하세요.", "success");
+});
+$("restartBtn").addEventListener("click", () => { video.pause(); video.currentTime = 0; stopPreviewAnimation(); });
+$("previewBtn").addEventListener("click", previewCredits);
+
+async function exportMp4() {
+  if (exporting || !video.src) return;
+  exporting = true;
+  $("exportBtn").disabled = true;
+  $("previewBtn").disabled = true;
+  progress.classList.remove("ec-hidden");
+  progress.value = 0;
+  downloadArea.style.display = "none";
+  setStatus("영상과 크레딧을 실시간으로 합성하고 있습니다. 영상 길이만큼 재생 시간이 필요합니다.");
+  let recorder;
+  let canvasStream;
+  let combinedStream;
+  let chunks = [];
+  try {
+    await new Promise((resolve, reject) => {
+      if (video.readyState >= 1) resolve();
+      else { video.addEventListener("loadedmetadata", resolve, {once:true}); video.addEventListener("error", reject, {once:true}); }
+    });
+    const canvas = document.createElement("canvas");
+    const maxWidth = 1920;
+    const scale = Math.min(1, maxWidth / video.videoWidth);
+    canvas.width = Math.max(2, Math.round(video.videoWidth * scale / 2) * 2);
+    canvas.height = Math.max(2, Math.round(video.videoHeight * scale / 2) * 2);
+    const ctx = canvas.getContext("2d", {alpha:false});
+    const settings = getSettings();
+    canvasStream = canvas.captureStream(30);
+    const sourceStream = video.captureStream ? video.captureStream() : video.mozCaptureStream();
+    const audioTracks = sourceStream.getAudioTracks();
+    combinedStream = new MediaStream([...canvasStream.getVideoTracks(), ...audioTracks]);
+    const mime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].find(type => MediaRecorder.isTypeSupported(type));
+    if (!mime) throw new Error("이 브라우저는 영상 녹화를 지원하지 않습니다.");
+    recorder = new MediaRecorder(combinedStream, {mimeType:mime, videoBitsPerSecond:8000000});
+    recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
+    recorder.onerror = event => reject(event.error || new Error("영상 녹화 중 오류가 발생했습니다."));
+    recorder.onstop = resolve;
+    video.pause();
+    video.currentTime = 0;
+    await new Promise(resolve => {
+      if (video.readyState >= 2) resolve();
+      else video.addEventListener("seeked", resolve, {once:true});
+    });
+    let raf = 0;
+    const start = performance.now();
+    let lastProgress = 0;
+    const render = () => {
+      const elapsed = video.currentTime;
+      drawFrame(ctx, canvas, elapsed, settings);
+      const pct = video.duration ? Math.min(99, video.currentTime / video.duration * 100) : 0;
+      progress.value = pct;
+      if (Math.floor(pct / 10) !== lastProgress) {
+        lastProgress = Math.floor(pct / 10);
+        setStatus("영상 합성 중: " + Math.floor(pct) + "%");
+      }
+      if (!video.ended && !video.paused) raf = requestAnimationFrame(render);
+    };
+    drawFrame(ctx, canvas, 0, settings);
+    recorder.start(1000);
+    video.playbackRate = 1;
+    await video.play();
+    render();
+    await new Promise((resolve, reject) => {
+      video.addEventListener("ended", resolve, {once:true});
+      video.addEventListener("error", () => reject(new Error("원본 영상 재생 중 오류가 발생했습니다.")), {once:true});
+      recorder.addEventListener("error", () => reject(new Error("영상 녹화에 실패했습니다.")), {once:true});
+    });
+    cancelAnimationFrame(raf);
+    drawFrame(ctx, canvas, video.duration, settings);
+    await new Promise(resolve => { recorder.addEventListener("stop", resolve, {once:true}); recorder.stop(); });
+    progress.value = 100;
+    const webmBlob = new Blob(chunks, {type:mime});
+    if (!webmBlob.size) throw new Error("녹화된 영상 데이터가 없습니다.");
+    setStatus("녹화 완료. MP4 형식으로 변환하고 있습니다. 첫 실행 시 변환 엔진을 내려받습니다.");
+    await convertToMp4(webmBlob);
+  } catch (error) {
+    console.error(error);
+    setStatus("처리하지 못했습니다: " + (error.message || error) + "\n브라우저에서 해당 영상 형식 또는 오디오 트랙을 지원하지 않을 수 있습니다.", "error");
+  } finally {
+    if (recorder && recorder.state !== "inactive") recorder.stop();
+    if (combinedStream) combinedStream.getTracks().forEach(track => track.stop());
+    if (canvasStream) canvasStream.getTracks().forEach(track => track.stop());
+    video.pause();
+    video.currentTime = 0;
+    exporting = false;
+    $("exportBtn").disabled = !video.src;
+    $("previewBtn").disabled = !video.src;
+  }
+}
+async function convertToMp4(webmBlob) {
+  const { FFmpeg } = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js");
+  const { toBlobURL } = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js");
+  const ffmpeg = new FFmpeg();
+  ffmpeg.on("progress", ({progress: value}) => {
+    progress.value = Math.max(0, Math.min(100, value * 100));
+    setStatus("MP4 인코딩 중: " + Math.floor(value * 100) + "%");
+  });
+  const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd";
+  await ffmpeg.load({
+    coreURL: await toBlobURL(base + "/ffmpeg-core.js", "text/javascript"),
+    wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm")
+  });
+  await ffmpeg.writeFile("input.webm", new Uint8Array(await webmBlob.arrayBuffer()));
+  await ffmpeg.exec(["-i","input.webm","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]);
+  const data = await ffmpeg.readFile("output.mp4");
+  const mp4Blob = new Blob([data.buffer], {type:"video/mp4"});
+  if (outputUrl) URL.revokeObjectURL(outputUrl);
+  outputUrl = URL.createObjectURL(mp4Blob);
+  $("downloadLink").href = outputUrl;
+  $("downloadLink").download = "alpaca-end-credits.mp4";
+  downloadArea.style.display = "block";
+  progress.value = 100;
+  setStatus("MP4 변환이 완료되었습니다. 아래 링크에서 결과 영상을 저장할 수 있습니다.", "success");
+  await ffmpeg.deleteFile("input.webm");
+  await ffmpeg.deleteFile("output.mp4");
+  ffmpeg.terminate();
+}
+$("exportBtn").addEventListener("click", exportMp4);
+video.addEventListener("loadedmetadata", () => {
+  $("exportBtn").disabled = false;
+  $("previewBtn").disabled = false;
+});
+window.addEventListener("beforeunload", () => {
+  stopPreviewAnimation();
+  if (sourceUrl) URL.revokeObjectURL(sourceUrl);
+  if (outputUrl) URL.revokeObjectURL(outputUrl);
+});
+</script>
+</body>
+</html>
