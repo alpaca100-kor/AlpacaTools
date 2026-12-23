@@ -551,7 +551,8 @@ async function convertToMp4(webmBlob) {
   const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/umd";
   await ffmpeg.load({
     coreURL: await toBlobURL(base + "/ffmpeg-core.js", "text/javascript"),
-    wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm")
+    wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm"),
+    classWorkerURL: new URL("./ffmpeg-worker.js", window.location.href).href
   });
   await ffmpeg.writeFile("input.webm", new Uint8Array(await webmBlob.arrayBuffer()));
   await ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]);
