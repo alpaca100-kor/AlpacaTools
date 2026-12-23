@@ -264,13 +264,15 @@ async function exportMp4() {
     recorder = new MediaRecorder(combinedStream, {mimeType:mime, videoBitsPerSecond:8000000});
     recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
     recorder.onerror = event => reject(event.error || new Error("영상 녹화 중 오류가 발생했습니다."));
-    recorder.onstop = resolve;
     video.pause();
-    video.currentTime = 0;
-    await new Promise(resolve => {
-      if (video.readyState >= 2) resolve();
-      else video.addEventListener("seeked", resolve, {once:true});
-    });
+    if (video.currentTime > 0.05) {
+      await new Promise(resolve => {
+        video.addEventListener("seeked", resolve, {once:true});
+        video.currentTime = 0;
+      });
+    } else {
+      video.currentTime = 0;
+    }
     let raf = 0;
     const start = performance.now();
     let lastProgress = 0;
