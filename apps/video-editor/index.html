@@ -144,6 +144,12 @@ let activeSession = 0;
 let audioContext = null;
 let videoAudioNode = null;
 let bgAudioNode = null;
+
+// 브라우저 메모리 보호를 위한 상한값
+const MAX_INPUT_BYTES = 1024 * 1024 * 1024; // 입력 파일 합계 1GB
+const MAX_RECORDED_BYTES = 512 * 1024 * 1024; // 녹화 중간 파일 최대 512MB
+const MAX_DECODED_IMAGE_BYTES = 512 * 1024 * 1024; // 디코딩 이미지 예상 메모리 최대 512MB
+const RECORDING_BITRATE = 8000000; // MediaRecorder videoBitsPerSecond와 동일
 let audioDestination = null;
 
 function setStatus(message, type = "") {
@@ -266,6 +272,14 @@ function addFiles(kind, files) {
       if (failures.length) {
         additions.forEach(asset => revokeUrl(asset.url));
         setStatus(failures[0].reason && failures[0].reason.message ? failures[0].reason.message : "일부 이미지를 읽지 못했습니다.", "error");
+        return;
+      }
+      const existingPixels = imageItems.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+      const addedPixels = additions.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+      const estimatedDecodedBytes = (existingPixels + addedPixels) * 4;
+      if (estimatedDecodedBytes > MAX_DECODED_IMAGE_BYTES) {
+        additions.forEach(asset => revokeUrl(asset.url));
+        setStatus("이미지를 디코딩하는 데 필요한 메모리가 너무 큽니다. 이미지 수를 줄이거나 해상도가 낮은 이미지를 사용해주세요. (권장 최대 약 512MB)", "error");
         return;
       }
       imageItems.push(...additions); renderList("images"); updateButtons();
@@ -494,13 +508,15 @@ async function exportVideo() {
     setStatus("선택한 미디어 파일을 확인할 수 없습니다. 파일을 다시 추가해주세요.", "error");
     return;
   }
-  if (totalBytes > 1024 * 1024 * 1024) {
+  if (totalBytes > MAX_INPUT_BYTES) {
     setStatus("선택한 파일의 총 용량이 1GB를 초과합니다. 브라우저 메모리 부족이나 변환 실패를 방지하기 위해 파일 수 또는 용량을 줄여주세요.", "error");
     return;
   }
   setExporting(true);
   progressEl.classList.remove("ve-hidden"); progressEl.value = 0; downloadArea.style.display = "none";
   const chunks = [];
+  let recordedBytes = 0;
+  let recordingLimitError = null;
   let recorder = null, canvasStream = null, combinedStream = null, raf = 0;
   let audioStarted = false;
   try {
@@ -513,6 +529,10 @@ async function exportVideo() {
       ? snapshot.images.length * snapshot.slideSeconds
       : snapshot.videos.reduce((sum,item)=>sum + item.duration,0);
     if (!Number.isFinite(totalDuration) || totalDuration <= 0) throw new Error("영상 길이를 확인할 수 없습니다.");
+    const estimatedRecordingBytes = totalDuration * RECORDING_BITRATE / 8;
+    if (estimatedRecordingBytes > MAX_RECORDED_BYTES) {
+      throw new Error("예상 녹화 데이터가 512MB를 초과합니다. 영상 길이를 줄이거나 낮은 해상도로 다시 시도해주세요.");
+    }
     await ensureAudioGraph();
     videoEl.muted = snapshot.mode === "videos" && (Boolean(snapshot.audioUrl) || snapshot.mute);
     bgAudio.volume = snapshot.volume;
@@ -521,8 +541,17 @@ async function exportVideo() {
     const tracks = [...canvasStream.getVideoTracks(), ...audioDestination.stream.getAudioTracks()];
     combinedStream = new MediaStream(tracks);
     const mime = supportedRecorderType();
-    recorder = new MediaRecorder(combinedStream,{mimeType:mime,videoBitsPerSecond:8000000});
-    recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
+    recorder = new MediaRecorder(combinedStream,{mimeType:mime,videoBitsPerSecond:RECORDING_BITRATE});
+    recorder.ondataavailable = event => {
+      if (!event.data || !event.data.size || recordingLimitError) return;
+      recordedBytes += event.data.size;
+      if (recordedBytes > MAX_RECORDED_BYTES) {
+        recordingLimitError = new Error("녹화 중간 파일이 512MB를 초과했습니다. 영상 길이를 줄이거나 낮은 해상도로 다시 시도해주세요.");
+        if (recorder && recorder.state !== "inactive") recorder.stop();
+        return;
+      }
+      chunks.push(event.data);
+    };
     const recorderStopped = new Promise((resolve,reject)=> {
       recorder.addEventListener("stop",resolve,{once:true});
       recorder.addEventListener("error",()=>reject(new Error("영상 녹화에 실패했습니다.")),{once:true});
@@ -571,8 +600,11 @@ async function exportVideo() {
     videoEl.pause(); bgAudio.pause();
     if (recorder.state !== "inactive") recorder.stop();
     await recorderStopped;
+    if (recordingLimitError) throw recordingLimitError;
     progressEl.value = 100;
     const webm = new Blob(chunks,{type:mime});
+    // Blob 생성 후 원본 청크 배열을 비워 중복 참조를 줄입니다.
+    chunks.length = 0;
     if (!webm.size) throw new Error("녹화된 영상 데이터가 없습니다.");
     setStatus("녹화 완료. MP4 파일로 변환하고 있습니다.");
     await convertToMp4(webm);
@@ -581,6 +613,8 @@ async function exportVideo() {
     setStatus("처리하지 못했습니다: " + friendlyError(error), "error");
   } finally {
     cancelAnimationFrame(raf);
+    // 실패한 경우에도 녹화 청크와 스트림 참조를 즉시 정리합니다.
+    chunks.length = 0;
     videoEl.pause(); bgAudio.pause(); videoEl.muted = false;
     if (recorder && recorder.state !== "inactive") { try { recorder.stop(); } catch (_) {} }
     [combinedStream,canvasStream].filter(Boolean).forEach(stream=>stream.getTracks().forEach(track=>{try{track.stop();}catch(_){}}));
@@ -608,6 +642,8 @@ function withTimeout(promise, timeoutMs, message) {
 }
 async function convertToMp4(webmBlob) {
   let ffmpeg = null;
+  let inputBuffer = null;
+  let inputData = null;
   try {
     const {FFmpeg} = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js");
     const {toBlobURL} = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js");
@@ -622,10 +658,16 @@ async function convertToMp4(webmBlob) {
       wasmURL:await toBlobURL(base+"/ffmpeg-core.wasm","application/wasm"),
       classWorkerURL:new URL("./ffmpeg-worker.js",window.location.href).href
     }), 120000, "MP4 변환 엔진을 2분 안에 불러오지 못했습니다.");
-    await withTimeout(ffmpeg.writeFile("input.webm",new Uint8Array(await webmBlob.arrayBuffer())), 120000, "녹화 파일을 변환 엔진에 전달하는 시간이 초과되었습니다.");
+    inputBuffer = await withTimeout(webmBlob.arrayBuffer(), 120000, "녹화 파일을 메모리에 읽는 시간이 초과되었습니다.");
+    inputData = new Uint8Array(inputBuffer);
+    await withTimeout(ffmpeg.writeFile("input.webm",inputData), 120000, "녹화 파일을 변환 엔진에 전달하는 시간이 초과되었습니다.");
+    // FFmpeg 가상 파일 시스템에 기록한 뒤 JS 측 입력 버퍼 참조를 해제합니다.
+    inputData = null;
+    inputBuffer = null;
+    webmBlob = null;
     await withTimeout(ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]), 30 * 60 * 1000, "MP4 인코딩 시간이 30분을 초과했습니다.");
     const data = await withTimeout(ffmpeg.readFile("output.mp4"), 120000, "변환된 MP4 파일을 읽는 시간이 초과되었습니다.");
-    const mp4 = new Blob([data.buffer],{type:"video/mp4"});
+    const mp4 = new Blob([data],{type:"video/mp4"});
     if (!mp4.size) throw new Error("MP4 변환 결과가 비어 있습니다.");
     revokeUrl(outputUrl); outputUrl = URL.createObjectURL(mp4);
     $("downloadLink").href = outputUrl;
@@ -634,9 +676,12 @@ async function convertToMp4(webmBlob) {
     progressEl.value = 100;
     setStatus("MP4 제작이 완료되었습니다. 아래 링크에서 결과 영상을 저장하세요.","success");
   } finally {
+    inputData = null;
+    inputBuffer = null;
+    webmBlob = null;
     if (ffmpeg) {
       for (const name of ["input.webm","output.mp4"]) { try { await ffmpeg.deleteFile(name); } catch (_) {} }
-      ffmpeg.terminate();
+      try { ffmpeg.terminate(); } catch (error) { console.warn("FFmpeg 종료 실패:", error); }
     }
   }
 }
