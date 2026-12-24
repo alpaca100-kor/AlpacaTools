@@ -91,6 +91,25 @@
       "github": "https://github.com/alpaca100-kor/AlpacaNotepad"
     },
     {
+      "id": "ec",
+      "name": "알파카 엔딩 크레딧",
+      "description": "동영상 또는 이미지 슬라이드쇼에 엔딩 크레딧과 외부 오디오를 추가하고, 크레딧 종료 후 배경 이어 재생도 지원하는 MP4 제작 웹앱",
+      "icon": "🎬",
+      "category": "work",
+      "platform": "web",
+      "version": "0.1",
+      "updatedAt": "2026-12-23",
+      "url": "https://alpaca100-kor.github.io/AlpacaTools/apps/end-credits/",
+      "downloadUrl": null,
+      "repoUrl": null,
+      "tags": [
+        "영상 편집",
+        "엔딩 크레딧",
+        "MP4"
+      ],
+      "github": "https://github.com/alpaca100-kor/AlpacaTools"
+    },
+    {
       "id": "EdgeCM",
       "name": "엣지(Edge) 컬렉션 매니저",
       "description": "엣지(Edge) 브라우저에서 사라진 컬렉션 기능을 구현한 프로그램",
