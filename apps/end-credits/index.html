@@ -449,6 +449,7 @@ imageInput.addEventListener("change", async () => {
     setStatus("이미지 파일만 선택해주세요. 기존 이미지 목록은 유지됩니다.", "error");
     return;
   }
+  stopPreview();
   const pendingAssets = [];
   try {
     const loadedAssets = await Promise.all(files.map(file => new Promise((resolve, reject) => {
@@ -514,6 +515,7 @@ audioInput.addEventListener("change", () => {
   const file = audioInput.files && audioInput.files[0];
   if (!file) return;
   if (!file.type.startsWith("audio/")) { setStatus("오디오 파일을 선택해주세요.", "error"); return; }
+  stopPreview();
   if (audioUrl) URL.revokeObjectURL(audioUrl);
   audioUrl = URL.createObjectURL(file);
   slideshowAudio.src = audioUrl;
@@ -538,6 +540,8 @@ async function exportMp4() {
     imageMode,
     imageAssets: imageAssets.slice(),
     slideDuration: Number($("slideDuration").value) || 3,
+    playBackgroundAfterCredits: $("playBackgroundAfterCredits").checked,
+    audioVolume: Number($("audioVolume").value) / 100,
     settings: getSettings()
   };
   progress.classList.remove("ec-hidden");
@@ -580,7 +584,7 @@ async function exportMp4() {
       slideshowAudio.pause();
       slideshowAudio.currentTime = 0;
       slideshowAudio.loop = true;
-      slideshowAudio.volume = Number($("audioVolume").value) / 100;
+      slideshowAudio.volume = exportSnapshot.audioVolume;
       audioStream = slideshowAudio.captureStream ? slideshowAudio.captureStream() : (slideshowAudio.mozCaptureStream ? slideshowAudio.mozCaptureStream() : null);
       if (!audioStream) throw new Error("이 브라우저는 오디오 캡처를 지원하지 않습니다. Chrome 또는 Edge 최신 버전을 이용해주세요.");
     }
@@ -605,8 +609,7 @@ async function exportMp4() {
     const backgroundDuration = exportSnapshot.imageMode
       ? exportSnapshot.imageAssets.length * exportSnapshot.slideDuration
       : (video.duration || 0);
-    const playBackgroundAfterCredits = $("playBackgroundAfterCredits").checked;
-    const outputDuration = playBackgroundAfterCredits ? Math.max(creditEndTime, backgroundDuration) : creditEndTime;
+    const outputDuration = exportSnapshot.playBackgroundAfterCredits ? Math.max(creditEndTime, backgroundDuration) : creditEndTime;
     let startAt = 0;
     let lastProgress = -1;
     const render = () => {
@@ -626,7 +629,7 @@ async function exportMp4() {
       if (elapsed >= outputDuration) {
         video.pause();
         video.loop = false;
-        drawFrame(ctx, canvas, elapsed, settings, false);
+        drawFrame(ctx, canvas, elapsed, settings, false, exportSnapshot);
         return;
       }
       raf = requestAnimationFrame(render);
