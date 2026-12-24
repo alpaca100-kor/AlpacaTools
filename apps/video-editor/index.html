@@ -258,7 +258,7 @@ function stopPreview() {
   previewRunning = false;
   if (previewFrame) cancelAnimationFrame(previewFrame);
   previewFrame = 0;
-  videoEl.pause(); bgAudio.pause();
+  videoEl.pause(); bgAudio.pause(); bgAudio.currentTime = 0;
   videoEl.onended = null;
   updateButtons();
 }
@@ -270,8 +270,10 @@ function ensureAudioGraph() {
     audioDestination = audioContext.createMediaStreamDestination();
     videoAudioNode = audioContext.createMediaElementSource(videoEl);
     videoAudioNode.connect(audioDestination);
+    videoAudioNode.connect(audioContext.destination);
     bgAudioNode = audioContext.createMediaElementSource(bgAudio);
     bgAudioNode.connect(audioDestination);
+    bgAudioNode.connect(audioContext.destination);
   }
   return audioContext.resume();
 }
@@ -329,6 +331,12 @@ function previewImages() {
   const seconds = Number($("slideDuration").value) || 3;
   const total = imageItems.length * seconds;
   const start = performance.now();
+  if (audioUrl) {
+    bgAudio.currentTime = 0;
+    bgAudio.loop = true;
+    bgAudio.volume = Number($("audioVolume").value) / 100;
+    bgAudio.play().catch(() => setStatus("슬라이드쇼 미리보기는 시작했지만 오디오 자동 재생이 차단되었습니다.", "error"));
+  }
   const render = () => {
     if (session !== activeSession) return;
     const elapsed = (performance.now() - start) / 1000;
