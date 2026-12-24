@@ -536,6 +536,9 @@ async function exportMp4() {
   const lockedControls = Array.from(document.querySelectorAll(".ec-layout input, .ec-layout select, .ec-layout textarea, .ec-layout button"));
   const previousDisabledStates = lockedControls.map(control => control.disabled);
   lockedControls.forEach(control => { control.disabled = true; });
+  const lockedImageItems = Array.from($("imageOrderList").querySelectorAll(".ec-image-item"));
+  const previousDraggableStates = lockedImageItems.map(item => item.draggable);
+  lockedImageItems.forEach(item => { item.draggable = false; });
   const exportSnapshot = {
     imageMode,
     imageAssets: imageAssets.slice(),
@@ -678,6 +681,7 @@ async function exportMp4() {
     video.currentTime = 0;
     exporting = false;
     lockedControls.forEach((control, index) => { control.disabled = previousDisabledStates[index]; });
+    lockedImageItems.forEach((item, index) => { item.draggable = previousDraggableStates[index]; });
     const ready = imageMode ? imageAssets.length > 0 : Boolean(video.src);
     $("exportBtn").disabled = !ready;
     $("previewBtn").disabled = !ready;
