@@ -223,8 +223,32 @@ function loadImage(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const image = new Image();
-    image.onload = () => resolve({file,url,image,width:image.naturalWidth,height:image.naturalHeight});
-    image.onerror = () => { revokeUrl(url); reject(new Error(file.name + " 이미지를 읽지 못했습니다.")); };
+    let settled = false;
+    image.onload = () => {
+      if (settled) return;
+      settled = true;
+      image.onload = null;
+      image.onerror = null;
+      if (!image.naturalWidth || !image.naturalHeight) {
+        revokeUrl(url);
+        reject(new Error(file.name + " 이미지 크기를 확인할 수 없습니다."));
+        return;
+      }
+      if (image.naturalWidth * image.naturalHeight > 40000000) {
+        revokeUrl(url);
+        reject(new Error(file.name + " 이미지가 너무 큽니다. 4,000만 픽셀 이하의 이미지를 사용해주세요."));
+        return;
+      }
+      resolve({file,url,image,width:image.naturalWidth,height:image.naturalHeight});
+    };
+    image.onerror = () => {
+      if (settled) return;
+      settled = true;
+      image.onload = null;
+      image.onerror = null;
+      revokeUrl(url);
+      reject(new Error(file.name + " 이미지를 읽지 못했습니다."));
+    };
     image.src = url;
   });
 }
@@ -236,10 +260,17 @@ function addFiles(kind, files) {
     videoItems.push(...additions); renderList("videos"); updateButtons();
     setStatus(additions.length + "개 동영상을 목록에 추가했습니다.");
   } else {
-    Promise.all(valid.map(loadImage)).then(additions => {
+    Promise.allSettled(valid.map(loadImage)).then(results => {
+      const additions = results.filter(result => result.status === "fulfilled").map(result => result.value);
+      const failures = results.filter(result => result.status === "rejected");
+      if (failures.length) {
+        additions.forEach(asset => revokeUrl(asset.url));
+        setStatus(failures[0].reason && failures[0].reason.message ? failures[0].reason.message : "일부 이미지를 읽지 못했습니다.", "error");
+        return;
+      }
       imageItems.push(...additions); renderList("images"); updateButtons();
       setStatus(additions.length + "개 이미지를 목록에 추가했습니다.");
-    }).catch(error => setStatus(error.message, "error"));
+    });
   }
 }
 function setModeUI() {
@@ -291,26 +322,76 @@ function drawMedia(source, targetCanvas, fitMode) {
 function ctxFor(targetCanvas) { return targetCanvas === canvas ? ctx : targetCanvas.getContext("2d"); }
 function chooseCanvasSize(width, height) {
   const mode = $("resolution").value;
-  let maxWidth = mode === "1080" ? 1920 : mode === "720" ? 1280 : 1920;
-  let maxHeight = mode === "1080" ? 1080 : mode === "720" ? 720 : 1080;
-  const scale = Math.min(1, maxWidth / width, maxHeight / height);
-  return {width:Math.max(2,Math.floor(width * scale / 2) * 2),height:Math.max(2,Math.floor(height * scale / 2) * 2};
+  const longEdge = mode === "720" ? 1280 : 1920;
+  const maxPixels = mode === "720" ? 1280 * 720 : 1920 * 1080;
+  const portrait = height > width;
+  const maxWidth = portrait ? Math.round(longEdge * 9 / 16) : longEdge;
+  const maxHeight = portrait ? longEdge : Math.round(longEdge * 9 / 16);
+  const scale = Math.min(1, maxWidth / width, maxHeight / height, Math.sqrt(maxPixels / (width * height)));
+  return {
+    width: Math.max(2, Math.floor(width * scale / 2) * 2),
+    height: Math.max(2, Math.floor(height * scale / 2) * 2)
+  };
 }
 function getCanvasDimensions(mode, items) {
-  if (mode === "images") return chooseCanvasSize(items[0].width, items[0].height);
   const first = items[0];
-  return chooseCanvasSize(first.width || 1280, first.height || 720);
+  const width = mode === "images" ? first.width : (first.width || 1280);
+  const height = mode === "images" ? first.height : (first.height || 720);
+  return chooseCanvasSize(width, height);
 }
 function loadVideoItem(item) {
   return new Promise((resolve, reject) => {
-    const onLoaded = () => { cleanup(); resolve({duration:videoEl.duration,width:videoEl.videoWidth,height:videoEl.videoHeight}); };
-    const onError = () => { cleanup(); reject(new Error(item.file.name + " 파일을 브라우저에서 읽을 수 없습니다.")); };
-    const timer = setTimeout(() => { cleanup(); reject(new Error(item.file.name + " 파일을 여는 시간이 초과되었습니다.")); }, 20000);
-    const cleanup = () => { clearTimeout(timer); videoEl.removeEventListener("loadedmetadata",onLoaded); videoEl.removeEventListener("error",onError); };
-    videoEl.addEventListener("loadedmetadata",onLoaded,{once:true});
-    videoEl.addEventListener("error",onError,{once:true});
-    videoEl.src = item.url; videoEl.load();
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      videoEl.removeEventListener("loadedmetadata", onLoaded);
+      videoEl.removeEventListener("error", onError);
+    };
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onLoaded = () => {
+      const metadata = {duration:videoEl.duration,width:videoEl.videoWidth,height:videoEl.videoHeight};
+      if (!Number.isFinite(metadata.duration) || metadata.duration <= 0 || !metadata.width || !metadata.height) {
+        finish(reject, new Error(item.file.name + " 영상의 길이 또는 해상도를 확인할 수 없습니다."));
+        return;
+      }
+      finish(resolve, metadata);
+    };
+    const onError = () => finish(reject, new Error(item.file.name + " 파일을 브라우저에서 읽을 수 없습니다."));
+    const timer = setTimeout(() => finish(reject, new Error(item.file.name + " 파일을 여는 시간이 초과되었습니다.")), 20000);
+    videoEl.addEventListener("loadedmetadata", onLoaded);
+    videoEl.addEventListener("error", onError);
+    videoEl.src = item.url;
+    videoEl.load();
   });
+}
+function waitForVideoEnd(item, timeoutMs) {
+  let cancelWait;
+  const promise = new Promise((resolve, reject) => {
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      videoEl.removeEventListener("ended", onEnded);
+      videoEl.removeEventListener("error", onError);
+    };
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onEnded = () => finish(resolve);
+    const onError = () => finish(reject, new Error(item.file.name + " 재생 중 오류가 발생했습니다."));
+    const timer = setTimeout(() => finish(reject, new Error(item.file.name + " 재생이 완료되지 않았습니다.")), timeoutMs);
+    cancelWait = () => finish(reject, new Error(item.file.name + " 재생 대기가 취소되었습니다."));
+    videoEl.addEventListener("ended", onEnded);
+    videoEl.addEventListener("error", onError);
+  });
+  return {promise, cancel:() => cancelWait && cancelWait()};
 }
 async function prepareVideoMetadata(items) {
   const results = [];
@@ -407,6 +488,16 @@ async function exportVideo() {
   stopPreview();
   const snapshot = {mode:currentMode(),videos:videoItems.slice(),images:imageItems.slice(),slideSeconds:Number($("slideDuration").value)||3,
     fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl};
+  const selectedFiles = snapshot.mode === "videos" ? snapshot.videos.map(item => item.file) : snapshot.images.map(item => item.file);
+  const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  if (!selectedFiles.length || selectedFiles.some(file => !file || !Number.isFinite(file.size))) {
+    setStatus("선택한 미디어 파일을 확인할 수 없습니다. 파일을 다시 추가해주세요.", "error");
+    return;
+  }
+  if (totalBytes > 1024 * 1024 * 1024) {
+    setStatus("선택한 파일의 총 용량이 1GB를 초과합니다. 브라우저 메모리 부족이나 변환 실패를 방지하기 위해 파일 수 또는 용량을 줄여주세요.", "error");
+    return;
+  }
   setExporting(true);
   progressEl.classList.remove("ve-hidden"); progressEl.value = 0; downloadArea.style.display = "none";
   const chunks = [];
@@ -463,12 +554,15 @@ async function exportVideo() {
         setStatus("동영상 이어붙이기 녹화 중: " + (i+1) + " / " + snapshot.videos.length);
         await loadVideoItem(item);
         videoEl.currentTime = 0;
-        await videoEl.play();
-        await new Promise((resolve,reject)=>{
-          const timeout = setTimeout(()=>reject(new Error(item.file.name+" 재생이 완료되지 않았습니다.")),Math.max(30000,(item.duration+10)*1000));
-          videoEl.addEventListener("ended",()=>{clearTimeout(timeout);resolve();},{once:true});
-          videoEl.addEventListener("error",()=>{clearTimeout(timeout);reject(new Error(item.file.name+" 재생 중 오류가 발생했습니다."));},{once:true});
-        });
+        const playbackWait = waitForVideoEnd(item, Math.max(30000, (item.duration + 10) * 1000));
+        try {
+          await videoEl.play();
+          await playbackWait.promise;
+        } catch (error) {
+          playbackWait.cancel();
+          await playbackWait.promise.catch(() => {});
+          throw error;
+        }
         elapsedTotal += item.duration;
         progressEl.value = Math.min(99,elapsedTotal/totalDuration*100);
       }
@@ -490,6 +584,10 @@ async function exportVideo() {
     videoEl.pause(); bgAudio.pause(); videoEl.muted = false;
     if (recorder && recorder.state !== "inactive") { try { recorder.stop(); } catch (_) {} }
     [combinedStream,canvasStream].filter(Boolean).forEach(stream=>stream.getTracks().forEach(track=>{try{track.stop();}catch(_){}}));
+    if (audioStarted) { try { bgAudio.currentTime = 0; } catch (_) {} }
+    if (audioContext && audioContext.state === "suspended") {
+      try { await audioContext.resume(); } catch (_) {}
+    }
     setExporting(false);
   }
 }
@@ -500,6 +598,13 @@ function friendlyError(error) {
   if (lower.includes("worker") || lower.includes("wasm") || lower.includes("ffmpeg") || lower.includes("fetch") || lower.includes("import")) return "MP4 변환 엔진을 불러오지 못했습니다. 인터넷 연결과 CDN 접근을 확인해주세요. ("+message+")";
   if (lower.includes("notallowederror")) return "브라우저가 미디어 재생을 차단했습니다. 미리보기 또는 변환 버튼을 다시 눌러주세요.";
   return message;
+}
+function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeoutMs); })
+  ]).finally(() => clearTimeout(timer));
 }
 async function convertToMp4(webmBlob) {
   let ffmpeg = null;
@@ -512,14 +617,14 @@ async function convertToMp4(webmBlob) {
       setStatus("MP4 인코딩 중: "+Math.floor(value*100)+"%");
     });
     const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
-    await ffmpeg.load({
+    await withTimeout(ffmpeg.load({
       coreURL:await toBlobURL(base+"/ffmpeg-core.js","text/javascript"),
       wasmURL:await toBlobURL(base+"/ffmpeg-core.wasm","application/wasm"),
       classWorkerURL:new URL("./ffmpeg-worker.js",window.location.href).href
-    });
-    await ffmpeg.writeFile("input.webm",new Uint8Array(await webmBlob.arrayBuffer()));
-    await ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]);
-    const data = await ffmpeg.readFile("output.mp4");
+    }), 120000, "MP4 변환 엔진을 2분 안에 불러오지 못했습니다.");
+    await withTimeout(ffmpeg.writeFile("input.webm",new Uint8Array(await webmBlob.arrayBuffer())), 120000, "녹화 파일을 변환 엔진에 전달하는 시간이 초과되었습니다.");
+    await withTimeout(ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]), 30 * 60 * 1000, "MP4 인코딩 시간이 30분을 초과했습니다.");
+    const data = await withTimeout(ffmpeg.readFile("output.mp4"), 120000, "변환된 MP4 파일을 읽는 시간이 초과되었습니다.");
     const mp4 = new Blob([data.buffer],{type:"video/mp4"});
     if (!mp4.size) throw new Error("MP4 변환 결과가 비어 있습니다.");
     revokeUrl(outputUrl); outputUrl = URL.createObjectURL(mp4);
@@ -540,8 +645,13 @@ imageInput.addEventListener("change",event=>{ addFiles("images",event.target.fil
 audioInput.addEventListener("change",event=>{
   const file = event.target.files && event.target.files[0];
   if (!file) return;
-  if (!file.type.startsWith("audio/")) { setStatus("오디오 파일을 선택해주세요.","error"); return; }
-  revokeUrl(audioUrl); audioUrl = URL.createObjectURL(file); bgAudio.src = audioUrl;
+  if (!file.type.startsWith("audio/")) { audioInput.value = ""; setStatus("오디오 파일을 선택해주세요.","error"); return; }
+  const nextUrl = URL.createObjectURL(file);
+  const previousUrl = audioUrl;
+  audioUrl = nextUrl;
+  bgAudio.src = audioUrl;
+  bgAudio.load();
+  revokeUrl(previousUrl);
   setStatus("배경음악을 추가했습니다: "+file.name);
 });
 $("sourceMode").addEventListener("change",setModeUI);
