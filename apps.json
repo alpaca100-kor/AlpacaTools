@@ -91,6 +91,26 @@
       "github": "https://github.com/alpaca100-kor/AlpacaNotepad"
     },
     {
+      "id": "av",
+      "name": "알파카 영상 편집기",
+      "description": "여러 동영상 이어붙이기 및 이미지 슬라이드쇼 제작",
+      "icon": "🎞️",
+      "category": "work",
+      "platform": "web",
+      "version": "0.1",
+      "updatedAt": "2026-12-24",
+      "url": "https://alpaca100-kor.github.io/AlpacaTools/apps/video-editor/",
+      "downloadUrl": null,
+      "repoUrl": null,
+      "tags": [
+        "영상 편집",
+        "동영상 병합",
+        "이미지 슬라이드쇼",
+        "MP4"
+      ],
+      "github": "https://github.com/alpaca100-kor/AlpacaTools"
+    },
+    {
       "id": "ec",
       "name": "알파카 엔딩 크레딧",
       "description": "동영상 또는 이미지 슬라이드쇼에 엔딩 크레딧과 외부 오디오를 추가하고, 크레딧 종료 후 배경 이어 재생도 지원하는 MP4 제작 웹앱",
