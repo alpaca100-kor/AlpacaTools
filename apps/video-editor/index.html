@@ -266,25 +266,29 @@ function addFiles(kind, files) {
     videoItems.push(...additions); renderList("videos"); updateButtons();
     setStatus(additions.length + "개 동영상을 목록에 추가했습니다.");
   } else {
-    Promise.allSettled(valid.map(loadImage)).then(results => {
-      const additions = results.filter(result => result.status === "fulfilled").map(result => result.value);
-      const failures = results.filter(result => result.status === "rejected");
-      if (failures.length) {
+    (async () => {
+      const additions = [];
+      try {
+        // 이미지를 한 장씩 읽어 누적 디코딩 메모리를 확인합니다.
+        // 여러 장을 동시에 디코딩하면서 메모리가 급증하는 상황을 방지합니다.
+        let decodedPixels = imageItems.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+        for (const file of valid) {
+          const asset = await loadImage(file);
+          const nextPixels = decodedPixels + asset.width * asset.height;
+          if (nextPixels * 4 > MAX_DECODED_IMAGE_BYTES) {
+            revokeUrl(asset.url);
+            throw new Error("이미지를 디코딩하는 데 필요한 메모리가 너무 큽니다. 이미지 수를 줄이거나 해상도가 낮은 이미지를 사용해주세요. (권장 최대 약 512MB)");
+          }
+          additions.push(asset);
+          decodedPixels = nextPixels;
+        }
+        imageItems.push(...additions); renderList("images"); updateButtons();
+        setStatus(additions.length + "개 이미지를 목록에 추가했습니다.");
+      } catch (error) {
         additions.forEach(asset => revokeUrl(asset.url));
-        setStatus(failures[0].reason && failures[0].reason.message ? failures[0].reason.message : "일부 이미지를 읽지 못했습니다.", "error");
-        return;
+        setStatus(error && error.message ? error.message : "일부 이미지를 읽지 못했습니다.", "error");
       }
-      const existingPixels = imageItems.reduce((sum, asset) => sum + asset.width * asset.height, 0);
-      const addedPixels = additions.reduce((sum, asset) => sum + asset.width * asset.height, 0);
-      const estimatedDecodedBytes = (existingPixels + addedPixels) * 4;
-      if (estimatedDecodedBytes > MAX_DECODED_IMAGE_BYTES) {
-        additions.forEach(asset => revokeUrl(asset.url));
-        setStatus("이미지를 디코딩하는 데 필요한 메모리가 너무 큽니다. 이미지 수를 줄이거나 해상도가 낮은 이미지를 사용해주세요. (권장 최대 약 512MB)", "error");
-        return;
-      }
-      imageItems.push(...additions); renderList("images"); updateButtons();
-      setStatus(additions.length + "개 이미지를 목록에 추가했습니다.");
-    });
+    })();
   }
 }
 function setModeUI() {
