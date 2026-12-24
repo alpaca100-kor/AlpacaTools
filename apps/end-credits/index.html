@@ -137,6 +137,9 @@ THE END</textarea>
           <select id="fontWeight"><option value="400">보통</option><option value="600">약간 굵게</option><option value="700" selected>굵게</option></select>
         </div>
         <div class="ec-field">
+          <label for="creditStartDelay">자막 시작 시간 (초)</label>
+          <input id="creditStartDelay" type="number" min="0" max="86400" step="0.5" value="0">
+          <p class="ec-note">영상 시작 후 설정한 시간이 지난 다음 엔딩 크레딧이 올라가기 시작합니다. 기본값 0초는 영상 시작과 동시에 표시됩니다.</p>
           <label for="scrollSpeed">스크롤 속도</label>
           <select id="scrollSpeed"><option value="30">느리게</option><option value="55" selected>보통</option><option value="85">빠르게</option><option value="110">매우 빠르게</option></select>
         </div>
@@ -184,7 +187,8 @@ function getSettings() {
     color: $("fontColor").value,
     weight: $("fontWeight").value,
     speed: Number($("scrollSpeed").value),
-    spacing: Number($("lineSpacing").value)
+    spacing: Number($("lineSpacing").value),
+    startDelay: Math.max(0, Number($("creditStartDelay").value) || 0)
   };
 }
 function getLines(ctx, text, maxWidth) {
@@ -238,7 +242,7 @@ function drawFrame(ctx, canvas, elapsed, settings, showCredits = true) {
     const dw = vw * scale, dh = vh * scale;
     ctx.drawImage(video, (w - dw) / 2, (h - dh) / 2, dw, dh);
   }
-  return showCredits ? drawCredits(ctx, w, h, elapsed, settings) : false;
+  return showCredits && elapsed >= settings.startDelay ? drawCredits(ctx, w, h, elapsed - settings.startDelay, settings) : false;
 }
 function prepareImageCanvas(canvas) {
   const first = imageAssets[0].image;
@@ -265,9 +269,10 @@ function previewCredits() {
   const settings = getSettings();
   const lines = getLines(ctx, settings.text, previewCanvas.width * .82);
   const creditDuration = (previewCanvas.height + lines.length * settings.size * settings.spacing) / settings.speed;
+  const creditEndTime = settings.startDelay + creditDuration;
   const backgroundDuration = video.duration || 0;
   const playBackgroundAfterCredits = $("playBackgroundAfterCredits").checked;
-  const duration = playBackgroundAfterCredits ? Math.max(creditDuration, backgroundDuration) : creditDuration;
+  const duration = playBackgroundAfterCredits ? Math.max(creditEndTime, backgroundDuration) : creditEndTime;
   previewCanvas.classList.remove("ec-hidden");
   video.classList.add("ec-hidden");
   video.currentTime = 0;
@@ -295,7 +300,7 @@ function previewCredits() {
     const startAt = performance.now();
     const render = () => {
       const elapsed = (performance.now() - startAt) / 1000;
-      drawFrame(ctx, previewCanvas, elapsed, settings, elapsed < creditDuration);
+      drawFrame(ctx, previewCanvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime);
       if (elapsed >= duration) { cleanup(); return; }
       if (video.paused) { cleanup(); return; }
       previewAnimation = requestAnimationFrame(render);
@@ -459,14 +464,15 @@ function previewSlideshow() {
   const ctx = previewCanvas.getContext("2d"), settings = getSettings();
   const lines = getLines(ctx, settings.text, previewCanvas.width * .82);
   const creditDuration = (previewCanvas.height + lines.length * settings.size * settings.spacing) / settings.speed;
+  const creditEndTime = settings.startDelay + creditDuration;
   const slideshowDuration = imageAssets.length * (Number($("slideDuration").value) || 3);
-  const duration = $("playBackgroundAfterCredits").checked ? Math.max(creditDuration, slideshowDuration) : creditDuration;
+  const duration = $("playBackgroundAfterCredits").checked ? Math.max(creditEndTime, slideshowDuration) : creditEndTime;
   const startAt = performance.now();
   slideshowAudio.pause();
   if (audioUrl) { slideshowAudio.currentTime = 0; slideshowAudio.loop = true; slideshowAudio.volume = Number($("audioVolume").value) / 100; slideshowAudio.play().catch(() => setStatus("미리보기는 시작했지만 오디오 자동 재생이 차단되었습니다. 다시 미리보기를 눌러주세요.", "error")); }
   const render = () => {
     const elapsed = (performance.now() - startAt) / 1000;
-    drawFrame(ctx, previewCanvas, elapsed, settings, elapsed < creditDuration);
+    drawFrame(ctx, previewCanvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime);
     if (elapsed >= duration) { stopPreviewAnimation(); slideshowAudio.pause(); slideshowAudio.currentTime = 0; setStatus("슬라이드쇼와 엔딩 크레딧 미리보기가 끝났습니다.", "success"); return; }
     previewAnimation = requestAnimationFrame(render);
   };
@@ -559,24 +565,27 @@ async function exportMp4() {
     let raf = 0;
     const creditLines = getLines(ctx, settings.text, canvas.width * .82);
     const creditDuration = (canvas.height + creditLines.length * settings.size * settings.spacing) / settings.speed;
+    const creditEndTime = settings.startDelay + creditDuration;
     const backgroundDuration = imageMode
       ? imageAssets.length * (Number($("slideDuration").value) || 3)
       : (video.duration || 0);
     const playBackgroundAfterCredits = $("playBackgroundAfterCredits").checked;
-    const outputDuration = playBackgroundAfterCredits ? Math.max(creditDuration, backgroundDuration) : creditDuration;
+    const outputDuration = playBackgroundAfterCredits ? Math.max(creditEndTime, backgroundDuration) : creditEndTime;
     let startAt = 0;
     let lastProgress = -1;
     const render = () => {
       const elapsed = (performance.now() - startAt) / 1000;
-      drawFrame(ctx, canvas, elapsed, settings, elapsed < creditDuration);
+      drawFrame(ctx, canvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime);
       const pct = Math.min(99, elapsed / outputDuration * 100);
       progress.value = pct;
       const progressStep = Math.floor(pct / 10);
       if (progressStep !== lastProgress) {
         lastProgress = progressStep;
-        setStatus(elapsed < creditDuration
-          ? "크레딧 합성 중: " + Math.floor(pct) + "% · 배경은 설정된 종료 시점까지 재생됩니다."
-          : "크레딧이 끝났습니다. 남은 배경 분량을 재생 중입니다.");
+        setStatus(elapsed < settings.startDelay
+          ? "자막 시작 대기 중: " + Math.floor(pct) + "%"
+          : elapsed < creditEndTime
+            ? "크레딧 합성 중: " + Math.floor(pct) + "% · 배경은 설정된 종료 시점까지 재생됩니다."
+            : "크레딧이 끝났습니다. 남은 배경 분량을 재생 중입니다.");
       }
       if (elapsed >= outputDuration) {
         video.pause();
