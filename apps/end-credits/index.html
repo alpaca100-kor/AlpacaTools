@@ -251,9 +251,15 @@ function drawFrame(ctx, canvas, elapsed, settings, showCredits = true, renderOpt
 }
 function prepareImageCanvas(canvas, assets = imageAssets) {
   const first = assets[0].image;
-  const scale = Math.min(1, 1920 / first.naturalWidth);
-  canvas.width = Math.max(2, Math.round(first.naturalWidth * scale / 2) * 2);
-  canvas.height = Math.max(2, Math.round(first.naturalHeight * scale / 2) * 2);
+  const width = first.naturalWidth;
+  const height = first.naturalHeight;
+  if (!width || !height) throw new Error("이미지 크기를 확인할 수 없습니다.");
+  const maxWidth = 1920;
+  const maxHeight = 1080;
+  const maxPixels = maxWidth * maxHeight;
+  const scale = Math.min(1, maxWidth / width, maxHeight / height, Math.sqrt(maxPixels / (width * height)));
+  canvas.width = Math.max(2, Math.floor(width * scale / 2) * 2);
+  canvas.height = Math.max(2, Math.floor(height * scale / 2) * 2);
 }
 function prepareVideoCanvas(canvas) {
   const scale = Math.min(1, 1920 / video.videoWidth);
@@ -312,10 +318,19 @@ function previewCredits() {
       slideshowAudio.volume = Number($("audioVolume").value) / 100;
       slideshowAudio.play().catch(() => setStatus("미리보기는 시작했지만 외부 오디오 자동 재생이 차단되었습니다. 다시 미리보기를 눌러주세요.", "error"));
     }
-    const startAt = performance.now();
+    let lastVideoTime = video.currentTime;
+    let videoElapsed = 0;
     const render = () => {
       if (session !== previewSession) return;
-      const elapsed = (performance.now() - startAt) / 1000;
+      const currentVideoTime = video.currentTime;
+      const videoDuration = Number.isFinite(video.duration) ? video.duration : 0;
+      if (currentVideoTime < lastVideoTime - 0.05) {
+        videoElapsed += Math.max(0, videoDuration - lastVideoTime + currentVideoTime);
+      } else {
+        videoElapsed += Math.max(0, currentVideoTime - lastVideoTime);
+      }
+      lastVideoTime = currentVideoTime;
+      const elapsed = videoElapsed;
       drawFrame(ctx, previewCanvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime);
       if (elapsed >= duration) { cleanup(); return; }
       if (video.paused) { cleanup(); return; }
@@ -529,8 +544,23 @@ $("audioVolume").addEventListener("input", () => {
 });
 $("previewBtn").addEventListener("click", previewCredits);
 
+function getExportSupportError(useVideo, hasExternalAudio) {
+  if (typeof MediaRecorder === "undefined") return "이 브라우저는 MediaRecorder를 지원하지 않습니다. 최신 Chrome 또는 Edge를 이용해주세요.";
+  if (typeof MediaRecorder.isTypeSupported !== "function") return "이 브라우저에서 녹화 형식을 확인할 수 없습니다.";
+  if (typeof MediaStream === "undefined") return "이 브라우저는 MediaStream을 지원하지 않습니다.";
+  if (typeof HTMLCanvasElement === "undefined" || typeof HTMLCanvasElement.prototype.captureStream !== "function") return "이 브라우저는 Canvas 영상 캡처를 지원하지 않습니다. 최신 Chrome 또는 Edge를 이용해주세요.";
+  if (typeof Worker === "undefined" || typeof WebAssembly === "undefined") return "MP4 변환에 필요한 Worker 또는 WebAssembly를 지원하지 않습니다.";
+  if (typeof URL.createObjectURL !== "function") return "이 브라우저는 로컬 파일 처리를 지원하지 않습니다.";
+  if (useVideo && typeof video.captureStream !== "function" && typeof video.mozCaptureStream !== "function") return "이 브라우저는 동영상 오디오 캡처를 지원하지 않습니다. 최신 Chrome 또는 Edge를 이용해주세요.";
+  if (hasExternalAudio && typeof slideshowAudio.captureStream !== "function" && typeof slideshowAudio.mozCaptureStream !== "function") return "이 브라우저는 외부 오디오 캡처를 지원하지 않습니다. 최신 Chrome 또는 Edge를 이용해주세요.";
+  const supportedMime = ["video/webm;codecs=vp9,opus", "video/webm;codecs=vp8,opus", "video/webm"].some(type => MediaRecorder.isTypeSupported(type));
+  if (!supportedMime) return "이 브라우저에서 사용할 수 있는 WebM 녹화 형식이 없습니다.";
+  return "";
+}
 async function exportMp4() {
   if (exporting || (!imageMode && !video.src) || (imageMode && !imageAssets.length)) return;
+  const supportError = getExportSupportError(!imageMode, Boolean(audioUrl));
+  if (supportError) { setStatus(supportError, "error"); return; }
   stopPreview();
   exporting = true;
   const lockedControls = Array.from(document.querySelectorAll(".ec-layout input, .ec-layout select, .ec-layout textarea, .ec-layout button"));
@@ -614,9 +644,23 @@ async function exportMp4() {
       : (video.duration || 0);
     const outputDuration = exportSnapshot.playBackgroundAfterCredits ? Math.max(creditEndTime, backgroundDuration) : creditEndTime;
     let startAt = 0;
+    let lastVideoTime = 0;
+    let videoElapsed = 0;
     let lastProgress = -1;
+    const getElapsed = () => {
+      if (exportSnapshot.imageMode) return (performance.now() - startAt) / 1000;
+      const currentVideoTime = video.currentTime;
+      const videoDuration = Number.isFinite(video.duration) ? video.duration : 0;
+      if (currentVideoTime < lastVideoTime - 0.05) {
+        videoElapsed += Math.max(0, videoDuration - lastVideoTime + currentVideoTime);
+      } else {
+        videoElapsed += Math.max(0, currentVideoTime - lastVideoTime);
+      }
+      lastVideoTime = currentVideoTime;
+      return videoElapsed;
+    };
     const render = () => {
-      const elapsed = (performance.now() - startAt) / 1000;
+      const elapsed = getElapsed();
       drawFrame(ctx, canvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime, exportSnapshot);
       const pct = Math.min(99, elapsed / outputDuration * 100);
       progress.value = pct;
@@ -646,9 +690,11 @@ async function exportMp4() {
     }
     if (audioUrl) await slideshowAudio.play();
     startAt = performance.now();
+    lastVideoTime = video.currentTime;
+    videoElapsed = 0;
     await new Promise((resolve, reject) => {
       const tick = () => {
-        const elapsed = (performance.now() - startAt) / 1000;
+        const elapsed = getElapsed();
         if (elapsed >= outputDuration) { resolve(); return; }
         raf = requestAnimationFrame(tick);
       };
@@ -688,33 +734,41 @@ async function exportMp4() {
   }
 }
 async function convertToMp4(webmBlob) {
-  const { FFmpeg } = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js");
-  const { toBlobURL } = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js");
-  const ffmpeg = new FFmpeg();
-  ffmpeg.on("progress", ({progress: value}) => {
-    progress.value = Math.max(0, Math.min(100, value * 100));
-    setStatus("MP4 인코딩 중: " + Math.floor(value * 100) + "%");
-  });
-  const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
-  await ffmpeg.load({
-    coreURL: await toBlobURL(base + "/ffmpeg-core.js", "text/javascript"),
-    wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm"),
-    classWorkerURL: new URL("./ffmpeg-worker.js", window.location.href).href
-  });
-  await ffmpeg.writeFile("input.webm", new Uint8Array(await webmBlob.arrayBuffer()));
-  await ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]);
-  const data = await ffmpeg.readFile("output.mp4");
-  const mp4Blob = new Blob([data.buffer], {type:"video/mp4"});
-  if (outputUrl) URL.revokeObjectURL(outputUrl);
-  outputUrl = URL.createObjectURL(mp4Blob);
-  $("downloadLink").href = outputUrl;
-  $("downloadLink").download = "alpaca-end-credits.mp4";
-  downloadArea.style.display = "block";
-  progress.value = 100;
-  setStatus("MP4 변환이 완료되었습니다. 아래 링크에서 결과 영상을 저장할 수 있습니다.", "success");
-  await ffmpeg.deleteFile("input.webm");
-  await ffmpeg.deleteFile("output.mp4");
-  ffmpeg.terminate();
+  let ffmpeg = null;
+  try {
+    const { FFmpeg } = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js");
+    const { toBlobURL } = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js");
+    ffmpeg = new FFmpeg();
+    ffmpeg.on("progress", ({progress: value}) => {
+      progress.value = Math.max(0, Math.min(100, value * 100));
+      setStatus("MP4 인코딩 중: " + Math.floor(value * 100) + "%");
+    });
+    const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
+    await ffmpeg.load({
+      coreURL: await toBlobURL(base + "/ffmpeg-core.js", "text/javascript"),
+      wasmURL: await toBlobURL(base + "/ffmpeg-core.wasm", "application/wasm"),
+      classWorkerURL: new URL("./ffmpeg-worker.js", window.location.href).href
+    });
+    await ffmpeg.writeFile("input.webm", new Uint8Array(await webmBlob.arrayBuffer()));
+    await ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]);
+    const data = await ffmpeg.readFile("output.mp4");
+    const mp4Blob = new Blob([data.buffer], {type:"video/mp4"});
+    if (!mp4Blob.size) throw new Error("MP4 변환 결과가 비어 있습니다.");
+    if (outputUrl) URL.revokeObjectURL(outputUrl);
+    outputUrl = URL.createObjectURL(mp4Blob);
+    $("downloadLink").href = outputUrl;
+    $("downloadLink").download = "alpaca-end-credits.mp4";
+    downloadArea.style.display = "block";
+    progress.value = 100;
+    setStatus("MP4 변환이 완료되었습니다. 아래 링크에서 결과 영상을 저장할 수 있습니다.", "success");
+  } finally {
+    if (ffmpeg) {
+      for (const fileName of ["input.webm", "output.mp4"]) {
+        try { await ffmpeg.deleteFile(fileName); } catch (_) { /* 파일이 없거나 로딩이 실패한 경우 무시 */ }
+      }
+      ffmpeg.terminate();
+    }
+  }
 }
 $("exportBtn").addEventListener("click", exportMp4);
 video.addEventListener("loadedmetadata", () => {
