@@ -191,6 +191,9 @@ function getSettings() {
     startDelay: Math.max(0, Number($("creditStartDelay").value) || 0)
   };
 }
+function applyCreditFont(ctx, settings) {
+  ctx.font = settings.weight + " " + settings.size + "px " + settings.font;
+}
 function getLines(ctx, text, maxWidth) {
   const result = [];
   for (const paragraph of text.replace(/\r/g, "").split("\n")) {
@@ -225,13 +228,15 @@ function drawCredits(ctx, width, height, elapsed, settings) {
   ctx.restore();
   return y + totalHeight < 0;
 }
-function drawFrame(ctx, canvas, elapsed, settings, showCredits = true) {
+function drawFrame(ctx, canvas, elapsed, settings, showCredits = true, renderOptions = {}) {
   const w = canvas.width, h = canvas.height;
+  const renderImageMode = renderOptions.imageMode ?? imageMode;
+  const renderImages = renderOptions.imageAssets ?? imageAssets;
+  const slideSeconds = renderOptions.slideDuration ?? (Number($("slideDuration").value) || 3);
   ctx.fillStyle = "#000";
   ctx.fillRect(0, 0, w, h);
-  if (imageMode && imageAssets.length) {
-    const seconds = Number($("slideDuration").value) || 3;
-    const asset = imageAssets[Math.floor(elapsed / seconds) % imageAssets.length];
+  if (renderImageMode && renderImages.length) {
+    const asset = renderImages[Math.floor(elapsed / slideSeconds) % renderImages.length];
     const iw = asset.image.naturalWidth, ih = asset.image.naturalHeight;
     const scale = Math.min(w / iw, h / ih);
     const dw = iw * scale, dh = ih * scale;
@@ -244,8 +249,8 @@ function drawFrame(ctx, canvas, elapsed, settings, showCredits = true) {
   }
   return showCredits && elapsed >= settings.startDelay ? drawCredits(ctx, w, h, elapsed - settings.startDelay, settings) : false;
 }
-function prepareImageCanvas(canvas) {
-  const first = imageAssets[0].image;
+function prepareImageCanvas(canvas, assets = imageAssets) {
+  const first = assets[0].image;
   const scale = Math.min(1, 1920 / first.naturalWidth);
   canvas.width = Math.max(2, Math.round(first.naturalWidth * scale / 2) * 2);
   canvas.height = Math.max(2, Math.round(first.naturalHeight * scale / 2) * 2);
@@ -255,6 +260,20 @@ function prepareVideoCanvas(canvas) {
   canvas.width = Math.max(2, Math.round(video.videoWidth * scale / 2) * 2);
   canvas.height = Math.max(2, Math.round(video.videoHeight * scale / 2) * 2);
 }
+let previewSession = 0;
+function stopPreview() {
+  previewSession++;
+  if (previewAnimation) cancelAnimationFrame(previewAnimation);
+  previewAnimation = 0;
+  video.pause();
+  slideshowAudio.pause();
+  slideshowAudio.currentTime = 0;
+  slideshowAudio.loop = false;
+  video.loop = false;
+  video.muted = false;
+  previewCanvas.classList.add("ec-hidden");
+  video.classList.toggle("ec-hidden", imageMode);
+}
 function stopPreviewAnimation() {
   if (previewAnimation) cancelAnimationFrame(previewAnimation);
   previewAnimation = 0;
@@ -262,11 +281,12 @@ function stopPreviewAnimation() {
 function previewCredits() {
   if (imageMode) { previewSlideshow(); return; }
   if (!video.src || !video.videoWidth || !video.videoHeight) return;
-  stopPreviewAnimation();
-  video.pause();
+  stopPreview();
+  const session = previewSession;
   prepareVideoCanvas(previewCanvas);
   const ctx = previewCanvas.getContext("2d", {alpha:false});
   const settings = getSettings();
+  applyCreditFont(ctx, settings);
   const lines = getLines(ctx, settings.text, previewCanvas.width * .82);
   const creditDuration = (previewCanvas.height + lines.length * settings.size * settings.spacing) / settings.speed;
   const creditEndTime = settings.startDelay + creditDuration;
@@ -279,18 +299,13 @@ function previewCredits() {
   video.loop = video.duration + 0.05 < duration;
   video.muted = Boolean(audioUrl);
   const cleanup = () => {
-    stopPreviewAnimation();
-    video.pause();
+    if (session !== previewSession) return;
+    stopPreview();
     video.currentTime = 0;
-    video.loop = false;
-    video.muted = false;
-    slideshowAudio.pause();
-    slideshowAudio.currentTime = 0;
-    previewCanvas.classList.add("ec-hidden");
-    video.classList.remove("ec-hidden");
     setStatus("동영상과 엔딩 크레딧 미리보기가 끝났습니다.", "success");
   };
   const startPreview = () => {
+    if (session !== previewSession) return;
     if (audioUrl) {
       slideshowAudio.currentTime = 0;
       slideshowAudio.loop = true;
@@ -299,6 +314,7 @@ function previewCredits() {
     }
     const startAt = performance.now();
     const render = () => {
+      if (session !== previewSession) return;
       const elapsed = (performance.now() - startAt) / 1000;
       drawFrame(ctx, previewCanvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime);
       if (elapsed >= duration) { cleanup(); return; }
@@ -308,10 +324,8 @@ function previewCredits() {
     render();
   };
   video.play().then(startPreview).catch(error => {
-    previewCanvas.classList.add("ec-hidden");
-    video.classList.remove("ec-hidden");
-    video.loop = false;
-    video.muted = false;
+    if (session !== previewSession) return;
+    stopPreview();
     setStatus("동영상 미리보기를 시작하지 못했습니다: " + (error.message || error), "error");
   });
 }
@@ -414,9 +428,7 @@ $("sourceMode").addEventListener("change", () => {
   $("slideDurationField").classList.toggle("ec-hidden", !imageMode);
   $("slideshowAudioField").classList.remove("ec-hidden");
   $("audioVolumeField").classList.remove("ec-hidden");
-  stopPreviewAnimation();
-  slideshowAudio.pause();
-  previewCanvas.classList.add("ec-hidden");
+  stopPreview();
   video.classList.toggle("ec-hidden", imageMode);
   if (imageMode) {
     video.pause();
@@ -431,20 +443,32 @@ $("sourceMode").addEventListener("change", () => {
   }
 });
 imageInput.addEventListener("change", async () => {
-  clearImages();
-  const files = Array.from(imageInput.files || []).filter(file => file.type.startsWith("image/"));
-  if (!files.length) { setStatus("이미지 파일을 선택해주세요.", "error"); return; }
+  const files = Array.from(imageInput.files || []);
+  if (!files.length) return;
+  if (files.some(file => !file.type.startsWith("image/"))) {
+    setStatus("이미지 파일만 선택해주세요. 기존 이미지 목록은 유지됩니다.", "error");
+    return;
+  }
+  const pendingAssets = [];
   try {
-    imageAssets = await Promise.all(files.map(file => new Promise((resolve, reject) => {
-      const url = URL.createObjectURL(file); const img = new Image();
-      img.onload = () => resolve({image:img,url,name:file.name});
-      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error(file.name + " 이미지를 읽지 못했습니다.")); };
+    const loadedAssets = await Promise.all(files.map(file => new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      const asset = {image:img,url,name:file.name};
+      pendingAssets.push(asset);
+      img.onload = () => resolve(asset);
+      img.onerror = () => reject(new Error(file.name + " 이미지를 읽지 못했습니다."));
       img.src = url;
     })));
+    imageAssets.forEach(asset => URL.revokeObjectURL(asset.url));
+    imageAssets = loadedAssets;
     renderImageOrderList();
     imageMode = true; $("sourceMode").value = "images"; $("sourceMode").dispatchEvent(new Event("change"));
     setSourceReady(imageAssets.length + "장의 이미지가 준비되었습니다. 선택한 순서대로 " + $("slideDuration").value + "초씩 표시됩니다.");
-  } catch (error) { clearImages(); setStatus(error.message, "error"); }
+  } catch (error) {
+    pendingAssets.forEach(asset => URL.revokeObjectURL(asset.url));
+    setStatus(error.message + " 기존 이미지 목록은 유지됩니다.", "error");
+  }
 });
 fileInput.addEventListener("change", () => {
   const file = fileInput.files && fileInput.files[0];
@@ -459,9 +483,11 @@ fileInput.addEventListener("change", () => {
 });
 function previewSlideshow() {
   if (!imageAssets.length) return;
-  stopPreviewAnimation(); video.pause(); video.classList.add("ec-hidden"); previewCanvas.classList.remove("ec-hidden");
+  stopPreview(); const session = previewSession;
+  video.classList.add("ec-hidden"); previewCanvas.classList.remove("ec-hidden");
   prepareImageCanvas(previewCanvas);
   const ctx = previewCanvas.getContext("2d"), settings = getSettings();
+  applyCreditFont(ctx, settings);
   const lines = getLines(ctx, settings.text, previewCanvas.width * .82);
   const creditDuration = (previewCanvas.height + lines.length * settings.size * settings.spacing) / settings.speed;
   const creditEndTime = settings.startDelay + creditDuration;
@@ -471,17 +497,18 @@ function previewSlideshow() {
   slideshowAudio.pause();
   if (audioUrl) { slideshowAudio.currentTime = 0; slideshowAudio.loop = true; slideshowAudio.volume = Number($("audioVolume").value) / 100; slideshowAudio.play().catch(() => setStatus("미리보기는 시작했지만 오디오 자동 재생이 차단되었습니다. 다시 미리보기를 눌러주세요.", "error")); }
   const render = () => {
+    if (session !== previewSession) return;
     const elapsed = (performance.now() - startAt) / 1000;
     drawFrame(ctx, previewCanvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime);
-    if (elapsed >= duration) { stopPreviewAnimation(); slideshowAudio.pause(); slideshowAudio.currentTime = 0; setStatus("슬라이드쇼와 엔딩 크레딧 미리보기가 끝났습니다.", "success"); return; }
+    if (elapsed >= duration) { stopPreview(); setStatus("슬라이드쇼와 엔딩 크레딧 미리보기가 끝났습니다.", "success"); return; }
     previewAnimation = requestAnimationFrame(render);
   };
   render();
 }
 $("restartBtn").addEventListener("click", () => {
-  stopPreviewAnimation();
-  if (imageMode) { slideshowAudio.pause(); slideshowAudio.currentTime = 0; previewCanvas.classList.add("ec-hidden"); setStatus("슬라이드쇼 처음 상태로 돌아왔습니다."); }
-  else { video.pause(); video.currentTime = 0; video.muted = false; slideshowAudio.pause(); slideshowAudio.currentTime = 0; }
+  stopPreview();
+  if (imageMode) { setStatus("슬라이드쇼 처음 상태로 돌아왔습니다."); }
+  else { video.currentTime = 0; }
 });
 audioInput.addEventListener("change", () => {
   const file = audioInput.files && audioInput.files[0];
@@ -502,9 +529,17 @@ $("previewBtn").addEventListener("click", previewCredits);
 
 async function exportMp4() {
   if (exporting || (!imageMode && !video.src) || (imageMode && !imageAssets.length)) return;
+  stopPreview();
   exporting = true;
-  $("exportBtn").disabled = true;
-  $("previewBtn").disabled = true;
+  const lockedControls = Array.from(document.querySelectorAll(".ec-layout input, .ec-layout select, .ec-layout textarea, .ec-layout button"));
+  const previousDisabledStates = lockedControls.map(control => control.disabled);
+  lockedControls.forEach(control => { control.disabled = true; });
+  const exportSnapshot = {
+    imageMode,
+    imageAssets: imageAssets.slice(),
+    slideDuration: Number($("slideDuration").value) || 3,
+    settings: getSettings()
+  };
   progress.classList.remove("ec-hidden");
   progress.value = 0;
   downloadArea.style.display = "none";
@@ -514,7 +549,7 @@ async function exportMp4() {
   let combinedStream;
   let chunks = [];
   try {
-    if (imageMode) { if (!imageAssets.length) throw new Error("슬라이드쇼 이미지를 먼저 선택해주세요."); }
+    if (exportSnapshot.imageMode) { if (!exportSnapshot.imageAssets.length) throw new Error("슬라이드쇼 이미지를 먼저 선택해주세요."); }
     else {
       await new Promise((resolve, reject) => {
         if (video.readyState >= 1) resolve();
@@ -523,16 +558,16 @@ async function exportMp4() {
     }
     const canvas = document.createElement("canvas");
     const maxWidth = 1920;
-    if (imageMode) prepareImageCanvas(canvas);
+    if (exportSnapshot.imageMode) prepareImageCanvas(canvas, exportSnapshot.imageAssets);
     else {
       const scale = Math.min(1, maxWidth / video.videoWidth);
       canvas.width = Math.max(2, Math.round(video.videoWidth * scale / 2) * 2);
       canvas.height = Math.max(2, Math.round(video.videoHeight * scale / 2) * 2);
     }
     const ctx = canvas.getContext("2d", {alpha:false});
-    const settings = getSettings();
+    const settings = exportSnapshot.settings;
     canvasStream = canvas.captureStream(30);
-    const sourceStream = !imageMode ? (video.captureStream ? video.captureStream() : video.mozCaptureStream()) : null;
+    const sourceStream = !exportSnapshot.imageMode ? (video.captureStream ? video.captureStream() : video.mozCaptureStream()) : null;
     let audioStream = sourceStream;
     if (audioUrl) {
       await new Promise((resolve, reject) => {
@@ -563,11 +598,12 @@ async function exportMp4() {
       } else video.currentTime = 0;
     }
     let raf = 0;
+    applyCreditFont(ctx, settings);
     const creditLines = getLines(ctx, settings.text, canvas.width * .82);
     const creditDuration = (canvas.height + creditLines.length * settings.size * settings.spacing) / settings.speed;
     const creditEndTime = settings.startDelay + creditDuration;
-    const backgroundDuration = imageMode
-      ? imageAssets.length * (Number($("slideDuration").value) || 3)
+    const backgroundDuration = exportSnapshot.imageMode
+      ? exportSnapshot.imageAssets.length * exportSnapshot.slideDuration
       : (video.duration || 0);
     const playBackgroundAfterCredits = $("playBackgroundAfterCredits").checked;
     const outputDuration = playBackgroundAfterCredits ? Math.max(creditEndTime, backgroundDuration) : creditEndTime;
@@ -575,7 +611,7 @@ async function exportMp4() {
     let lastProgress = -1;
     const render = () => {
       const elapsed = (performance.now() - startAt) / 1000;
-      drawFrame(ctx, canvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime);
+      drawFrame(ctx, canvas, elapsed, settings, elapsed >= settings.startDelay && elapsed < creditEndTime, exportSnapshot);
       const pct = Math.min(99, elapsed / outputDuration * 100);
       progress.value = pct;
       const progressStep = Math.floor(pct / 10);
@@ -595,7 +631,7 @@ async function exportMp4() {
       }
       raf = requestAnimationFrame(render);
     };
-    drawFrame(ctx, canvas, 0, settings);
+    drawFrame(ctx, canvas, 0, settings, true, exportSnapshot);
     recorder.start(1000);
     if (!imageMode) {
       video.playbackRate = 1;
@@ -619,7 +655,7 @@ async function exportMp4() {
     video.loop = false;
     video.pause();
     slideshowAudio.pause();
-    drawFrame(ctx, canvas, outputDuration, settings, false);
+    drawFrame(ctx, canvas, outputDuration, settings, false, exportSnapshot);
     await new Promise(resolve => { recorder.addEventListener("stop", resolve, {once:true}); recorder.stop(); });
     progress.value = 100;
     const webmBlob = new Blob(chunks, {type:mime});
@@ -638,6 +674,7 @@ async function exportMp4() {
     video.muted = false;
     video.currentTime = 0;
     exporting = false;
+    lockedControls.forEach((control, index) => { control.disabled = previousDisabledStates[index]; });
     const ready = imageMode ? imageAssets.length > 0 : Boolean(video.src);
     $("exportBtn").disabled = !ready;
     $("previewBtn").disabled = !ready;
