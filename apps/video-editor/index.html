@@ -1,0 +1,554 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="여러 동영상 이어붙이기와 이미지 슬라이드쇼 제작을 지원하는 무료 브라우저 기반 영상 편집기">
+<title>알파카 영상 편집기</title>
+<link rel="stylesheet" href="../../style.css">
+<style>
+:root{color-scheme:light}
+.ve-wrap{max-width:1180px;margin:0 auto;padding:28px 20px 64px}
+.ve-head{margin-bottom:24px}.ve-head h1{font-size:clamp(26px,4vw,38px);margin:0 0 8px}.ve-head p{color:var(--muted);margin:0}
+.ve-layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr);gap:22px;align-items:start}
+.ve-panel{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:18px;min-width:0}
+.ve-panel h2{font-size:17px;margin:0 0 14px}
+.ve-preview{background:#111;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;position:relative}
+#previewVideo,#previewCanvas{display:block;width:100%;height:100%;object-fit:contain;background:#111}
+#previewCanvas{position:absolute;inset:0;pointer-events:none}
+.ve-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ddd;text-align:center;padding:20px;pointer-events:none}
+.ve-placeholder strong{font-size:15px}.ve-placeholder span{font-size:12px;color:#aaa}
+.ve-controls{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.ve-btn{border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);padding:9px 13px;font:inherit;font-size:13px;font-weight:700;cursor:pointer}
+.ve-btn.primary{background:var(--ink);color:#fff;border-color:var(--ink)}.ve-btn:disabled{opacity:.45;cursor:not-allowed}
+.ve-btn.danger{color:#b42318}.ve-field{margin:0 0 15px}.ve-field>label{display:block;font-size:13px;font-weight:700;margin-bottom:7px}
+.ve-field input[type=file],.ve-field select,.ve-field input[type=number]{width:100%;font:inherit;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+.ve-grid{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.ve-range{display:flex;align-items:center;gap:8px}.ve-range input{min-width:0;flex:1}.ve-range output{width:42px;text-align:right;font-size:12px;color:var(--muted)}
+.ve-note{font-size:12px;line-height:1.55;color:var(--muted);margin:8px 0 0}
+.ve-status{margin-top:12px;padding:11px 12px;border-radius:8px;background:var(--surface);font-size:13px;color:var(--muted);white-space:pre-wrap;overflow-wrap:anywhere}
+.ve-status.error{color:#b42318;background:#fff1f0}.ve-status.success{color:#067647;background:#ecfdf3}
+.ve-progress{width:100%;height:8px;margin-top:10px;accent-color:var(--ink)}
+.ve-download{display:none;margin-top:12px}.ve-download a{font-size:13px;font-weight:700;color:var(--accent)}
+.ve-hidden{display:none!important}
+.ve-list{display:grid;gap:8px;margin-top:10px}
+.ve-item{display:grid;grid-template-columns:22px 44px minmax(0,1fr) auto;align-items:center;gap:8px;padding:8px;border:1px solid var(--line);border-radius:9px;background:var(--surface);min-width:0}
+.ve-item.dragging{opacity:.45;border-style:dashed}.ve-item.drag-over{border-color:var(--accent);background:var(--paper)}
+.ve-grip{font-size:17px;color:var(--muted);cursor:grab;text-align:center;user-select:none}
+.ve-thumb{width:44px;height:38px;object-fit:cover;border-radius:5px;background:#ddd}
+.ve-name{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.ve-meta{font-size:11px;color:var(--muted);margin-top:2px}
+.ve-actions{display:flex;gap:4px}.ve-actions .ve-btn{padding:5px 7px;font-size:12px}
+.ve-empty{font-size:12px;color:var(--muted);padding:12px;border:1px dashed var(--line);border-radius:8px;text-align:center}
+.ve-field input[type=checkbox]{margin-right:6px}
+@media(max-width:820px){.ve-layout{grid-template-columns:1fr}.ve-wrap{padding:22px 14px 48px}}
+@media(max-width:480px){.ve-grid{grid-template-columns:1fr}.ve-panel{padding:14px}.ve-item{grid-template-columns:18px 38px minmax(0,1fr) auto}.ve-thumb{width:38px;height:34px}}
+</style>
+</head>
+<body>
+<!--#include header-->
+<main class="ve-wrap">
+  <header class="ve-head">
+    <h1>알파카 영상 편집기</h1>
+    <p>여러 동영상을 하나로 이어붙이거나 사진을 모아 MP4 슬라이드쇼를 제작합니다.</p>
+  </header>
+  <div class="ve-layout">
+    <section class="ve-panel">
+      <h2>영상 미리보기</h2>
+      <div class="ve-preview">
+        <video id="previewVideo" playsinline controls class="ve-hidden"></video>
+        <canvas id="previewCanvas" class="ve-hidden"></canvas>
+        <div class="ve-placeholder" id="placeholder"><strong>동영상 또는 이미지를 추가하세요.</strong><span>파일은 서버에 업로드되지 않고 브라우저 안에서 처리됩니다.</span></div>
+      </div>
+      <div class="ve-controls">
+        <button class="ve-btn" id="previewBtn" type="button" disabled>미리보기</button>
+        <button class="ve-btn" id="stopBtn" type="button" disabled>정지</button>
+        <button class="ve-btn primary" id="exportBtn" type="button" disabled>MP4 만들기</button>
+      </div>
+      <div class="ve-status" id="status" role="status" aria-live="polite">먼저 동영상 또는 이미지를 추가하세요.</div>
+      <progress class="ve-progress ve-hidden" id="progress" max="100" value="0"></progress>
+      <div class="ve-download" id="downloadArea"><a id="downloadLink" href="#" download="alpaca-video.mp4">완성된 MP4 다운로드</a></div>
+      <p class="ve-note">미리보기와 MP4 제작은 브라우저에서 진행됩니다. 동영상 이어붙이기는 각 파일을 순서대로 재생·녹화한 뒤 MP4로 변환합니다. 파일 크기와 영상 길이, PC 성능에 따라 처리 시간이 달라질 수 있습니다.</p>
+    </section>
+    <aside class="ve-panel">
+      <h2>제작 설정</h2>
+      <div class="ve-field">
+        <label for="sourceMode">제작 방식</label>
+        <select id="sourceMode"><option value="videos" selected>동영상 이어붙이기</option><option value="images">이미지 슬라이드쇼</option></select>
+      </div>
+      <div class="ve-field" id="videoSourceField">
+        <label for="videoFiles">동영상 파일 (여러 개 선택 가능)</label>
+        <input id="videoFiles" type="file" accept="video/*" multiple>
+        <p class="ve-note">선택한 순서대로 이어붙입니다. 목록에서 드래그하거나 위·아래 버튼으로 순서를 바꿀 수 있습니다.</p>
+        <div id="videoList" class="ve-list"><div class="ve-empty">추가된 동영상이 없습니다.</div></div>
+      </div>
+      <div class="ve-field ve-hidden" id="imageSourceField">
+        <label for="imageFiles">슬라이드쇼 이미지 (여러 개 선택 가능)</label>
+        <input id="imageFiles" type="file" accept="image/*" multiple>
+        <p class="ve-note">선택한 순서대로 슬라이드쇼를 구성합니다. 이미지마다 표시 시간을 동일하게 적용합니다.</p>
+        <div id="imageList" class="ve-list"><div class="ve-empty">추가된 이미지가 없습니다.</div></div>
+      </div>
+      <div class="ve-field ve-hidden" id="slideDurationField">
+        <label for="slideDuration">이미지 한 장 표시 시간</label>
+        <select id="slideDuration"><option value="2">2초</option><option value="3" selected>3초</option><option value="4">4초</option><option value="5">5초</option><option value="7">7초</option><option value="10">10초</option></select>
+      </div>
+      <div class="ve-grid">
+        <div class="ve-field">
+          <label for="resolution">출력 해상도</label>
+          <select id="resolution"><option value="source">원본 기준</option><option value="1080" selected>Full HD (1080p)</option><option value="720">HD (720p)</option></select>
+        </div>
+        <div class="ve-field">
+          <label for="fitMode">화면 맞춤</label>
+          <select id="fitMode"><option value="contain" selected>전체 표시 (여백)</option><option value="cover">화면 채우기 (일부 잘림)</option></select>
+        </div>
+      </div>
+      <div class="ve-field">
+        <label for="audioFile">배경음악 (선택)</label>
+        <input id="audioFile" type="file" accept="audio/*">
+        <p class="ve-note">선택하면 원본 동영상의 소리 대신 배경음악을 사용합니다. 음악 길이가 짧으면 결과 영상 길이에 맞춰 반복합니다.</p>
+      </div>
+      <div class="ve-field" id="volumeField">
+        <label for="audioVolume">오디오 음량</label>
+        <div class="ve-range"><input id="audioVolume" type="range" min="0" max="100" value="70"><output id="audioVolumeValue">70%</output></div>
+      </div>
+      <div class="ve-field">
+        <label><input id="muteSource" type="checkbox"> 원본 동영상 소리 끄기</label>
+      </div>
+    </aside>
+  </div>
+</main>
+<!--#include footer-->
+<script>
+"use strict";
+const $ = id => document.getElementById(id);
+const videoEl = $("previewVideo");
+const canvas = $("previewCanvas");
+const ctx = canvas.getContext("2d");
+const statusEl = $("status");
+const progressEl = $("progress");
+const downloadArea = $("downloadArea");
+const videoInput = $("videoFiles");
+const imageInput = $("imageFiles");
+const audioInput = $("audioFile");
+const bgAudio = new Audio();
+bgAudio.preload = "auto";
+let videoItems = [];
+let imageItems = [];
+let audioUrl = "";
+let outputUrl = "";
+let previewUrls = [];
+let previewFrame = 0;
+let previewRunning = false;
+let exporting = false;
+let activeSession = 0;
+let audioContext = null;
+let videoAudioNode = null;
+let bgAudioNode = null;
+let audioDestination = null;
+
+function setStatus(message, type = "") {
+  statusEl.textContent = String(message || "");
+  statusEl.className = "ve-status" + (type ? " " + type : "");
+}
+function revokeUrl(url) {
+  if (url) { try { URL.revokeObjectURL(url); } catch (error) { console.warn("URL 정리 실패:", error); } }
+}
+function currentMode() { return $("sourceMode").value; }
+function activeItems() { return currentMode() === "videos" ? videoItems : imageItems; }
+function ready() { return currentMode() === "videos" ? videoItems.length > 0 : imageItems.length > 0; }
+function updateButtons() {
+  const canRun = ready() && !exporting;
+  $("previewBtn").disabled = !canRun;
+  $("exportBtn").disabled = !canRun || typeof MediaRecorder === "undefined";
+  $("stopBtn").disabled = !previewRunning || exporting;
+}
+function formatBytes(bytes) {
+  if (!Number.isFinite(bytes) || bytes <= 0) return "";
+  const units = ["B","KB","MB","GB"];
+  let value = bytes, index = 0;
+  while (value >= 1024 && index < units.length - 1) { value /= 1024; index++; }
+  return value.toFixed(index ? 1 : 0) + " " + units[index];
+}
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
+}
+function renderList(kind) {
+  const items = kind === "videos" ? videoItems : imageItems;
+  const target = $(kind === "videos" ? "videoList" : "imageList");
+  if (!items.length) {
+    target.innerHTML = '<div class="ve-empty">추가된 ' + (kind === "videos" ? "동영상" : "이미지") + '가 없습니다.</div>';
+    return;
+  }
+  target.innerHTML = items.map((item, index) => {
+    const detail = kind === "videos" ? formatBytes(item.file.size) : item.width + " × " + item.height;
+    return '<div class="ve-item" draggable="true" data-kind="' + kind + '" data-index="' + index + '">' +
+      '<span class="ve-grip" title="드래그하여 순서 변경">⠿</span>' +
+      '<img class="ve-thumb" src="' + item.url + '" alt="미리보기">' +
+      '<div class="ve-name-wrap"><div class="ve-name" title="' + escapeHtml(item.file.name) + '">' + escapeHtml(item.file.name) + '</div><div class="ve-meta">' + escapeHtml(detail) + '</div></div>' +
+      '<div class="ve-actions"><button class="ve-btn" type="button" data-action="up" aria-label="위로" title="위로" ' + (index === 0 ? "disabled" : "") + '>↑</button>' +
+      '<button class="ve-btn" type="button" data-action="down" aria-label="아래로" title="아래로" ' + (index === items.length - 1 ? "disabled" : "") + '>↓</button>' +
+      '<button class="ve-btn danger" type="button" data-action="remove" aria-label="삭제" title="삭제">×</button></div></div>';
+  }).join("");
+  target.querySelectorAll(".ve-item").forEach(row => {
+    row.addEventListener("dragstart", event => {
+      if (exporting) { event.preventDefault(); return; }
+      event.dataTransfer.setData("text/plain", row.dataset.index);
+      event.dataTransfer.effectAllowed = "move";
+      row.classList.add("dragging");
+    });
+    row.addEventListener("dragend", () => row.classList.remove("dragging"));
+    row.addEventListener("dragover", event => { event.preventDefault(); row.classList.add("drag-over"); });
+    row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
+    row.addEventListener("drop", event => {
+      event.preventDefault(); row.classList.remove("drag-over");
+      const from = Number(event.dataTransfer.getData("text/plain"));
+      const to = Number(row.dataset.index);
+      if (!Number.isInteger(from) || from === to) return;
+      const list = kind === "videos" ? videoItems : imageItems;
+      const moved = list.splice(from, 1)[0]; list.splice(to, 0, moved);
+      renderList(kind); updateButtons();
+    });
+    row.querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
+      const list = kind === "videos" ? videoItems : imageItems;
+      const index = Number(row.dataset.index), action = button.dataset.action;
+      if (action === "remove") { const removed = list.splice(index, 1)[0]; revokeUrl(removed.url); }
+      if (action === "up" && index > 0) [list[index - 1], list[index]] = [list[index], list[index - 1]];
+      if (action === "down" && index < list.length - 1) [list[index + 1], list[index]] = [list[index], list[index + 1]];
+      renderList(kind); updateButtons();
+      setStatus("목록을 업데이트했습니다.");
+    }));
+  });
+}
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => resolve({file,url,image,width:image.naturalWidth,height:image.naturalHeight});
+    image.onerror = () => { revokeUrl(url); reject(new Error(file.name + " 이미지를 읽지 못했습니다.")); };
+    image.src = url;
+  });
+}
+function addFiles(kind, files) {
+  const valid = Array.from(files || []).filter(file => kind === "videos" ? file.type.startsWith("video/") : file.type.startsWith("image/"));
+  if (!valid.length) { setStatus("선택한 파일 형식을 확인해주세요.", "error"); return; }
+  if (kind === "videos") {
+    const additions = valid.map(file => ({file,url:URL.createObjectURL(file),duration:0,width:0,height:0}));
+    videoItems.push(...additions); renderList("videos"); updateButtons();
+    setStatus(additions.length + "개 동영상을 목록에 추가했습니다.");
+  } else {
+    Promise.all(valid.map(loadImage)).then(additions => {
+      imageItems.push(...additions); renderList("images"); updateButtons();
+      setStatus(additions.length + "개 이미지를 목록에 추가했습니다.");
+    }).catch(error => setStatus(error.message, "error"));
+  }
+}
+function setModeUI() {
+  const images = currentMode() === "images";
+  $("videoSourceField").classList.toggle("ve-hidden", images);
+  $("imageSourceField").classList.toggle("ve-hidden", !images);
+  $("slideDurationField").classList.toggle("ve-hidden", !images);
+  videoEl.classList.add("ve-hidden"); canvas.classList.add("ve-hidden");
+  $("placeholder").classList.remove("ve-hidden");
+  stopPreview();
+  updateButtons();
+  setStatus(images ? "슬라이드쇼에 사용할 이미지를 추가하세요." : "이어붙일 동영상 파일을 추가하세요.");
+}
+function stopPreview() {
+  activeSession++;
+  previewRunning = false;
+  if (previewFrame) cancelAnimationFrame(previewFrame);
+  previewFrame = 0;
+  videoEl.pause(); bgAudio.pause();
+  videoEl.onended = null;
+  updateButtons();
+}
+function ensureAudioGraph() {
+  if (!audioContext) {
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContextClass) throw new Error("이 브라우저는 Web Audio API를 지원하지 않습니다.");
+    audioContext = new AudioContextClass();
+    audioDestination = audioContext.createMediaStreamDestination();
+    videoAudioNode = audioContext.createMediaElementSource(videoEl);
+    videoAudioNode.connect(audioDestination);
+    bgAudioNode = audioContext.createMediaElementSource(bgAudio);
+    bgAudioNode.connect(audioDestination);
+  }
+  return audioContext.resume();
+}
+function drawMedia(source, targetCanvas, fitMode) {
+  const width = targetCanvas.width, height = targetCanvas.height;
+  ctxFor(targetCanvas).fillStyle = "#000";
+  ctxFor(targetCanvas).fillRect(0, 0, width, height);
+  const sw = source.videoWidth || source.naturalWidth;
+  const sh = source.videoHeight || source.naturalHeight;
+  if (!sw || !sh) return;
+  const scale = fitMode === "cover" ? Math.max(width / sw, height / sh) : Math.min(width / sw, height / sh);
+  const dw = sw * scale, dh = sh * scale;
+  ctxFor(targetCanvas).drawImage(source, (width - dw) / 2, (height - dh) / 2, dw, dh);
+}
+function ctxFor(targetCanvas) { return targetCanvas === canvas ? ctx : targetCanvas.getContext("2d"); }
+function chooseCanvasSize(width, height) {
+  const mode = $("resolution").value;
+  let maxWidth = mode === "1080" ? 1920 : mode === "720" ? 1280 : 1920;
+  let maxHeight = mode === "1080" ? 1080 : mode === "720" ? 720 : 1080;
+  const scale = Math.min(1, maxWidth / width, maxHeight / height);
+  return {width:Math.max(2,Math.floor(width * scale / 2) * 2),height:Math.max(2,Math.floor(height * scale / 2) * 2};
+}
+function getCanvasDimensions(mode, items) {
+  if (mode === "images") return chooseCanvasSize(items[0].width, items[0].height);
+  const first = items[0];
+  return chooseCanvasSize(first.width || 1280, first.height || 720);
+}
+function loadVideoItem(item) {
+  return new Promise((resolve, reject) => {
+    const onLoaded = () => { cleanup(); resolve({duration:videoEl.duration,width:videoEl.videoWidth,height:videoEl.videoHeight}); };
+    const onError = () => { cleanup(); reject(new Error(item.file.name + " 파일을 브라우저에서 읽을 수 없습니다.")); };
+    const timer = setTimeout(() => { cleanup(); reject(new Error(item.file.name + " 파일을 여는 시간이 초과되었습니다.")); }, 20000);
+    const cleanup = () => { clearTimeout(timer); videoEl.removeEventListener("loadedmetadata",onLoaded); videoEl.removeEventListener("error",onError); };
+    videoEl.addEventListener("loadedmetadata",onLoaded,{once:true});
+    videoEl.addEventListener("error",onError,{once:true});
+    videoEl.src = item.url; videoEl.load();
+  });
+}
+async function prepareVideoMetadata(items) {
+  const results = [];
+  for (const item of items) {
+    const metadata = await loadVideoItem(item);
+    item.duration = metadata.duration; item.width = metadata.width; item.height = metadata.height;
+    results.push(metadata);
+  }
+  return results;
+}
+function previewImages() {
+  stopPreview();
+  const session = activeSession;
+  const dimensions = getCanvasDimensions("images", imageItems);
+  canvas.width = dimensions.width; canvas.height = dimensions.height;
+  videoEl.classList.add("ve-hidden"); canvas.classList.remove("ve-hidden");
+  $("placeholder").classList.add("ve-hidden");
+  const seconds = Number($("slideDuration").value) || 3;
+  const total = imageItems.length * seconds;
+  const start = performance.now();
+  const render = () => {
+    if (session !== activeSession) return;
+    const elapsed = (performance.now() - start) / 1000;
+    const index = Math.min(imageItems.length - 1, Math.floor(elapsed / seconds));
+    drawMedia(imageItems[index].image, canvas, $("fitMode").value);
+    if (elapsed >= total) { stopPreview(); setStatus("슬라이드쇼 미리보기가 끝났습니다.", "success"); return; }
+    previewFrame = requestAnimationFrame(render);
+  };
+  previewRunning = true; updateButtons(); render();
+}
+async function previewVideos() {
+  stopPreview();
+  const session = activeSession;
+  try {
+    const metadata = await prepareVideoMetadata(videoItems);
+    if (session !== activeSession) return;
+    const dimensions = getCanvasDimensions("videos", videoItems);
+    canvas.width = dimensions.width; canvas.height = dimensions.height;
+    canvas.classList.add("ve-hidden"); videoEl.classList.remove("ve-hidden");
+    $("placeholder").classList.add("ve-hidden");
+    const useBackground = Boolean(audioUrl);
+    videoEl.muted = useBackground || $("muteSource").checked;
+    if (useBackground) { bgAudio.currentTime = 0; bgAudio.loop = true; bgAudio.volume = Number($("audioVolume").value) / 100; bgAudio.play().catch(()=>{}); }
+    let index = 0;
+    const playNext = async () => {
+      if (session !== activeSession) return;
+      if (index >= videoItems.length) { stopPreview(); setStatus("동영상 미리보기가 끝났습니다.", "success"); return; }
+      const item = videoItems[index++];
+      try { await loadVideoItem(item); if (session !== activeSession) return; await videoEl.play(); }
+      catch (error) { stopPreview(); setStatus(error.message, "error"); }
+    };
+    videoEl.onended = playNext;
+    previewRunning = true; updateButtons();
+    await playNext();
+    const draw = () => {
+      if (session !== activeSession) return;
+      if (videoEl.readyState >= 2 && !videoEl.paused) drawMedia(videoEl, canvas, $("fitMode").value);
+      previewFrame = requestAnimationFrame(draw);
+    };
+    draw();
+    setStatus(metadata.length + "개 동영상을 순서대로 미리보기 중입니다.");
+  } catch (error) { stopPreview(); setStatus(error.message, "error"); }
+}
+async function startPreview() {
+  if (!ready() || exporting) return;
+  if (currentMode() === "images") previewImages();
+  else await previewVideos();
+}
+function supportedRecorderType() {
+  return ["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(type => MediaRecorder.isTypeSupported(type));
+}
+function getSupportError() {
+  if (typeof MediaRecorder === "undefined") return "이 브라우저는 MediaRecorder를 지원하지 않습니다. 최신 Chrome 또는 Edge를 이용해주세요.";
+  if (!HTMLCanvasElement.prototype.captureStream) return "이 브라우저는 Canvas 영상 캡처를 지원하지 않습니다.";
+  if (typeof WebAssembly === "undefined" || typeof Worker === "undefined") return "MP4 변환에 필요한 Worker 또는 WebAssembly를 지원하지 않습니다.";
+  if (!supportedRecorderType()) return "지원되는 WebM 녹화 형식이 없습니다.";
+  return "";
+}
+function setExporting(value) {
+  exporting = value;
+  document.querySelectorAll(".ve-layout input,.ve-layout select,.ve-layout button").forEach(control => control.disabled = value);
+  updateButtons();
+}
+async function exportVideo() {
+  if (exporting || !ready()) return;
+  const supportError = getSupportError();
+  if (supportError) { setStatus(supportError, "error"); return; }
+  stopPreview();
+  const snapshot = {mode:currentMode(),videos:videoItems.slice(),images:imageItems.slice(),slideSeconds:Number($("slideDuration").value)||3,
+    fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl};
+  setExporting(true);
+  progressEl.classList.remove("ve-hidden"); progressEl.value = 0; downloadArea.style.display = "none";
+  const chunks = [];
+  let recorder = null, canvasStream = null, combinedStream = null, raf = 0;
+  let audioStarted = false;
+  try {
+    setStatus("미디어 파일을 준비하고 있습니다.");
+    if (snapshot.mode === "videos") await prepareVideoMetadata(snapshot.videos);
+    const first = snapshot.mode === "videos" ? snapshot.videos[0] : snapshot.images[0];
+    const dims = getCanvasDimensions(snapshot.mode, snapshot.mode === "videos" ? snapshot.videos : snapshot.images);
+    canvas.width = dims.width; canvas.height = dims.height;
+    const totalDuration = snapshot.mode === "images"
+      ? snapshot.images.length * snapshot.slideSeconds
+      : snapshot.videos.reduce((sum,item)=>sum + item.duration,0);
+    if (!Number.isFinite(totalDuration) || totalDuration <= 0) throw new Error("영상 길이를 확인할 수 없습니다.");
+    await ensureAudioGraph();
+    videoEl.muted = snapshot.mode === "videos" && (Boolean(snapshot.audioUrl) || snapshot.mute);
+    bgAudio.volume = snapshot.volume;
+    if (snapshot.audioUrl) { bgAudio.src = snapshot.audioUrl; bgAudio.loop = true; bgAudio.currentTime = 0; }
+    canvasStream = canvas.captureStream(30);
+    const tracks = [...canvasStream.getVideoTracks(), ...audioDestination.stream.getAudioTracks()];
+    combinedStream = new MediaStream(tracks);
+    const mime = supportedRecorderType();
+    recorder = new MediaRecorder(combinedStream,{mimeType:mime,videoBitsPerSecond:8000000});
+    recorder.ondataavailable = event => { if (event.data && event.data.size) chunks.push(event.data); };
+    const recorderStopped = new Promise((resolve,reject)=> {
+      recorder.addEventListener("stop",resolve,{once:true});
+      recorder.addEventListener("error",()=>reject(new Error("영상 녹화에 실패했습니다.")),{once:true});
+    });
+    let startedAt = 0;
+    const drawImages = () => {
+      const elapsed = (performance.now()-startedAt)/1000;
+      const index = Math.min(snapshot.images.length-1,Math.floor(elapsed/snapshot.slideSeconds));
+      drawMedia(snapshot.images[index].image,canvas,snapshot.fit);
+      progressEl.value = Math.min(99,elapsed/totalDuration*100);
+      if (elapsed >= totalDuration) return;
+      raf = requestAnimationFrame(drawImages);
+    };
+    const drawVideo = () => {
+      if (videoEl.readyState >= 2) drawMedia(videoEl,canvas,snapshot.fit);
+      raf = requestAnimationFrame(drawVideo);
+    };
+    recorder.start(1000);
+    if (snapshot.audioUrl) { await bgAudio.play(); audioStarted = true; }
+    if (snapshot.mode === "images") {
+      startedAt = performance.now();
+      drawImages();
+      await new Promise(resolve=>setTimeout(resolve,totalDuration*1000));
+    } else {
+      let elapsedTotal = 0;
+      drawVideo();
+      for (let i=0;i<snapshot.videos.length;i++) {
+        const item = snapshot.videos[i];
+        setStatus("동영상 이어붙이기 녹화 중: " + (i+1) + " / " + snapshot.videos.length);
+        await loadVideoItem(item);
+        videoEl.currentTime = 0;
+        await videoEl.play();
+        await new Promise((resolve,reject)=>{
+          const timeout = setTimeout(()=>reject(new Error(item.file.name+" 재생이 완료되지 않았습니다.")),Math.max(30000,(item.duration+10)*1000));
+          videoEl.addEventListener("ended",()=>{clearTimeout(timeout);resolve();},{once:true});
+          videoEl.addEventListener("error",()=>{clearTimeout(timeout);reject(new Error(item.file.name+" 재생 중 오류가 발생했습니다."));},{once:true});
+        });
+        elapsedTotal += item.duration;
+        progressEl.value = Math.min(99,elapsedTotal/totalDuration*100);
+      }
+    }
+    cancelAnimationFrame(raf);
+    videoEl.pause(); bgAudio.pause();
+    if (recorder.state !== "inactive") recorder.stop();
+    await recorderStopped;
+    progressEl.value = 100;
+    const webm = new Blob(chunks,{type:mime});
+    if (!webm.size) throw new Error("녹화된 영상 데이터가 없습니다.");
+    setStatus("녹화 완료. MP4 파일로 변환하고 있습니다.");
+    await convertToMp4(webm);
+  } catch (error) {
+    console.error(error);
+    setStatus("처리하지 못했습니다: " + friendlyError(error), "error");
+  } finally {
+    cancelAnimationFrame(raf);
+    videoEl.pause(); bgAudio.pause(); videoEl.muted = false;
+    if (recorder && recorder.state !== "inactive") { try { recorder.stop(); } catch (_) {} }
+    [combinedStream,canvasStream].filter(Boolean).forEach(stream=>stream.getTracks().forEach(track=>{try{track.stop();}catch(_){}}));
+    setExporting(false);
+  }
+}
+function friendlyError(error) {
+  const message = error && error.message ? error.message : String(error);
+  const lower = message.toLowerCase();
+  if (lower.includes("memory")) return "메모리가 부족합니다. 파일 수나 영상 길이, 해상도를 줄여 다시 시도해주세요.";
+  if (lower.includes("worker") || lower.includes("wasm") || lower.includes("ffmpeg") || lower.includes("fetch") || lower.includes("import")) return "MP4 변환 엔진을 불러오지 못했습니다. 인터넷 연결과 CDN 접근을 확인해주세요. ("+message+")";
+  if (lower.includes("notallowederror")) return "브라우저가 미디어 재생을 차단했습니다. 미리보기 또는 변환 버튼을 다시 눌러주세요.";
+  return message;
+}
+async function convertToMp4(webmBlob) {
+  let ffmpeg = null;
+  try {
+    const {FFmpeg} = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js");
+    const {toBlobURL} = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js");
+    ffmpeg = new FFmpeg();
+    ffmpeg.on("progress",({progress:value})=>{
+      progressEl.value = Math.max(0,Math.min(100,value*100));
+      setStatus("MP4 인코딩 중: "+Math.floor(value*100)+"%");
+    });
+    const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
+    await ffmpeg.load({
+      coreURL:await toBlobURL(base+"/ffmpeg-core.js","text/javascript"),
+      wasmURL:await toBlobURL(base+"/ffmpeg-core.wasm","application/wasm"),
+      classWorkerURL:new URL("./ffmpeg-worker.js",window.location.href).href
+    });
+    await ffmpeg.writeFile("input.webm",new Uint8Array(await webmBlob.arrayBuffer()));
+    await ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]);
+    const data = await ffmpeg.readFile("output.mp4");
+    const mp4 = new Blob([data.buffer],{type:"video/mp4"});
+    if (!mp4.size) throw new Error("MP4 변환 결과가 비어 있습니다.");
+    revokeUrl(outputUrl); outputUrl = URL.createObjectURL(mp4);
+    $("downloadLink").href = outputUrl;
+    $("downloadLink").download = "alpaca-video.mp4";
+    downloadArea.style.display = "block";
+    progressEl.value = 100;
+    setStatus("MP4 제작이 완료되었습니다. 아래 링크에서 결과 영상을 저장하세요.","success");
+  } finally {
+    if (ffmpeg) {
+      for (const name of ["input.webm","output.mp4"]) { try { await ffmpeg.deleteFile(name); } catch (_) {} }
+      ffmpeg.terminate();
+    }
+  }
+}
+videoInput.addEventListener("change",event=>{ addFiles("videos",event.target.files); event.target.value=""; });
+imageInput.addEventListener("change",event=>{ addFiles("images",event.target.files); event.target.value=""; });
+audioInput.addEventListener("change",event=>{
+  const file = event.target.files && event.target.files[0];
+  if (!file) return;
+  if (!file.type.startsWith("audio/")) { setStatus("오디오 파일을 선택해주세요.","error"); return; }
+  revokeUrl(audioUrl); audioUrl = URL.createObjectURL(file); bgAudio.src = audioUrl;
+  setStatus("배경음악을 추가했습니다: "+file.name);
+});
+$("sourceMode").addEventListener("change",setModeUI);
+$("previewBtn").addEventListener("click",startPreview);
+$("stopBtn").addEventListener("click",()=>{stopPreview();setStatus("미리보기를 정지했습니다.");});
+$("exportBtn").addEventListener("click",exportVideo);
+$("audioVolume").addEventListener("input",()=>{$("audioVolumeValue").textContent=$("audioVolume").value+"%";bgAudio.volume=Number($("audioVolume").value)/100;});
+$("fitMode").addEventListener("change",()=>{if(previewRunning)setStatus("화면 맞춤 설정은 다음 미리보기부터 적용됩니다.");});
+window.addEventListener("beforeunload",()=>{
+  stopPreview();
+  videoItems.forEach(item=>revokeUrl(item.url));
+  imageItems.forEach(item=>revokeUrl(item.url));
+  revokeUrl(audioUrl); revokeUrl(outputUrl);
+});
+renderList("videos"); renderList("images"); updateButtons();
+</script>
+</body>
+</html>
