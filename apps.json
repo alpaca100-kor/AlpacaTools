@@ -91,8 +91,8 @@
       "github": "https://github.com/alpaca100-kor/AlpacaNotepad"
     },
     {
-      "id": "av",
-      "name": "알파카 영상 편집기",
+      "id": "ave",
+      "name": "알파카 무비 메이커",
       "description": "여러 동영상 이어붙이기 및 이미지 슬라이드쇼 제작",
       "icon": "🎞️",
       "category": "work",
