@@ -57,6 +57,7 @@
       <h2>영상 미리보기</h2>
       <div class="ve-preview">
         <video id="previewVideo" playsinline controls class="ve-hidden"></video>
+        <video id="transitionVideo" playsinline preload="auto" class="ve-hidden" aria-hidden="true"></video>
         <canvas id="previewCanvas" class="ve-hidden"></canvas>
         <div class="ve-placeholder" id="placeholder"><strong>동영상 또는 이미지를 추가하세요.</strong><span>파일은 서버에 업로드되지 않고 브라우저 안에서 처리됩니다.</span></div>
       </div>
@@ -99,8 +100,9 @@
           <option value="none" selected>없음 (즉시 전환)</option>
           <option value="fade-black">검은색 페이드</option>
           <option value="fade-white">흰색 페이드</option>
+          <option value="cross-dissolve">크로스 디졸브 (겹쳐서 전환)</option>
         </select>
-        <p class="ve-note">각 동영상 또는 이미지가 바뀌는 지점에서 화면이 지정한 색상으로 서서히 전환된 후 다음 장면이 나타납니다.</p>
+        <p class="ve-note" id="transitionNote">검은색·흰색 페이드는 원본 길이를 유지하고, 크로스 디졸브는 장면을 겹쳐 전환 시간만큼 전체 길이가 줄어듭니다.</p>
       </div>
       <div class="ve-field" id="transitionDurationField">
         <label for="transitionDuration">전환 시간</label>
@@ -111,7 +113,7 @@
           <option value="2">2초</option>
           <option value="3">3초</option>
         </select>
-        <p class="ve-note">전환 시간은 장면이 바뀌기 전후에 절반씩 적용됩니다. 원본 영상 및 이미지 표시 시간은 유지되며, 짧은 장면에서는 전환 시간이 장면 길이에 맞춰 자동으로 제한됩니다.</p>
+        <p class="ve-note">크로스 디졸브는 전환 시간만큼 두 장면을 겹칩니다. 너무 짧은 장면에서는 장면 길이의 절반까지 자동으로 제한됩니다.</p>
       </div>
       <div class="ve-grid">
         <div class="ve-field">
@@ -144,6 +146,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const videoEl = $("previewVideo");
+const transitionVideoEl = $("transitionVideo");
 const canvas = $("previewCanvas");
 const ctx = canvas.getContext("2d");
 const statusEl = $("status");
@@ -165,6 +168,10 @@ let exporting = false;
 let activeSession = 0;
 let audioContext = null;
 let videoAudioNode = null;
+let transitionVideoAudioNode = null;
+let videoAudioGain = null;
+let transitionVideoAudioGain = null;
+let videoAudioEnabled = true;
 let bgAudioNode = null;
 
 // 브라우저 메모리 보호를 위한 상한값
@@ -177,7 +184,9 @@ const RECORDING_BITRATE = 8000000; // MediaRecorder videoBitsPerSecond와 동일
 let audioDestination = null;
 let activeFFmpeg = null;
 let activePlaybackWait = null;
+let activePreviewVideoWait = null;
 let activeVideoLoadCancel = null;
+let activeTransitionVideoLoadCancel = null;
 let exportCancelRequested = false;
 
 function setStatus(message, type = "") {
@@ -195,6 +204,7 @@ function stopStreamTracks(...streams) {
 }
 function stopMediaPlayback() {
   try { videoEl.pause(); } catch (_) {}
+  try { transitionVideoEl.pause(); } catch (_) {}
   try { bgAudio.pause(); } catch (_) {}
 }
 function stopRecorder(recorder) {
@@ -352,8 +362,12 @@ function stopPreview() {
   previewRunning = false;
   if (previewFrame) cancelAnimationFrame(previewFrame);
   previewFrame = 0;
-  videoEl.pause(); bgAudio.pause(); bgAudio.currentTime = 0;
-  videoEl.onended = null;
+  videoEl.pause(); transitionVideoEl.pause(); bgAudio.pause(); bgAudio.currentTime = 0;
+  if (activePreviewVideoWait) { activePreviewVideoWait.cancel(); activePreviewVideoWait = null; }
+  if (activeVideoLoadCancel) activeVideoLoadCancel();
+  if (activeTransitionVideoLoadCancel) activeTransitionVideoLoadCancel();
+  videoEl.onended = null; transitionVideoEl.onended = null;
+  setVideoAudioBlend(0);
   updateButtons();
 }
 async function ensureAudioGraph() {
@@ -365,13 +379,23 @@ async function ensureAudioGraph() {
       context = new AudioContextClass();
       destination = context.createMediaStreamDestination();
       videoNode = context.createMediaElementSource(videoEl);
+      transitionVideoAudioNode = context.createMediaElementSource(transitionVideoEl);
+      videoAudioGain = context.createGain();
+      transitionVideoAudioGain = context.createGain();
       musicNode = context.createMediaElementSource(bgAudio);
-      videoNode.connect(destination); videoNode.connect(context.destination);
+      videoNode.connect(videoAudioGain);
+      videoAudioGain.connect(destination); videoAudioGain.connect(context.destination);
+      transitionVideoAudioNode.connect(transitionVideoAudioGain);
+      transitionVideoAudioGain.connect(destination); transitionVideoAudioGain.connect(context.destination);
       musicNode.connect(destination); musicNode.connect(context.destination);
       audioContext = context; audioDestination = destination;
       videoAudioNode = videoNode; bgAudioNode = musicNode;
+      videoAudioGain.gain.value = 1; transitionVideoAudioGain.gain.value = 0;
     } catch (error) {
       try { videoNode && videoNode.disconnect(); } catch (_) {}
+      try { transitionVideoAudioNode && transitionVideoAudioNode.disconnect(); } catch (_) {}
+      try { videoAudioGain && videoAudioGain.disconnect(); } catch (_) {}
+      try { transitionVideoAudioGain && transitionVideoAudioGain.disconnect(); } catch (_) {}
       try { musicNode && musicNode.disconnect(); } catch (_) {}
       if (context) { try { await context.close(); } catch (_) {} }
       throw new Error("오디오 처리 환경을 초기화하지 못했습니다: " + (error.message || error));
@@ -380,22 +404,92 @@ async function ensureAudioGraph() {
   if (audioContext.state === "closed") throw new Error("오디오 처리 환경이 종료되었습니다. 페이지를 새로고침한 뒤 다시 시도해주세요.");
   await audioContext.resume();
 }
-function drawMedia(source, targetCanvas, fitMode) {
+function setVideoAudioBlend(progress = 0) {
+  const value = Math.max(0, Math.min(1, Number(progress) || 0));
+  const scale = videoAudioEnabled ? 1 : 0;
+  if (videoAudioGain) videoAudioGain.gain.value = Math.cos(value * Math.PI / 2) * scale;
+  if (transitionVideoAudioGain) transitionVideoAudioGain.gain.value = Math.sin(value * Math.PI / 2) * scale;
+}
+function drawMedia(source, targetCanvas, fitMode, clear = true, opacity = 1) {
   const width = targetCanvas.width, height = targetCanvas.height;
   const targetContext = ctxFor(targetCanvas);
-  targetContext.fillStyle = "#000";
-  targetContext.fillRect(0, 0, width, height);
+  targetContext.save();
+  targetContext.globalAlpha = Math.max(0, Math.min(1, opacity));
+  if (clear) {
+    targetContext.fillStyle = "#000";
+    targetContext.fillRect(0, 0, width, height);
+  }
   const sw = source.videoWidth || source.naturalWidth;
   const sh = source.videoHeight || source.naturalHeight;
-  if (!sw || !sh) return;
-  const scale = fitMode === "cover" ? Math.max(width / sw, height / sh) : Math.min(width / sw, height / sh);
-  const dw = sw * scale, dh = sh * scale;
-  targetContext.drawImage(source, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  if (sw && sh) {
+    const scale = fitMode === "cover" ? Math.max(width / sw, height / sh) : Math.min(width / sw, height / sh);
+    const dw = sw * scale, dh = sh * scale;
+    targetContext.drawImage(source, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  }
+  targetContext.restore();
 }
 function transitionSettings() {
   const effect = $("transitionEffect").value;
   const duration = Math.max(0, Number($("transitionDuration").value) || 0);
   return {effect, duration:effect === "none" ? 0 : duration, color:effect === "fade-white" ? "#fff" : "#000"};
+}
+function crossfadeDurationForPair(firstDuration, secondDuration, settings) {
+  if (!settings || settings.effect !== "cross-dissolve" || !settings.duration) return 0;
+  const first = Number(firstDuration), second = Number(secondDuration);
+  if (!Number.isFinite(first) || !Number.isFinite(second) || first <= 0 || second <= 0) return 0;
+  return Math.min(settings.duration, first / 2, second / 2);
+}
+function imageCrossfadeDuration(itemCount, itemDuration, settings) {
+  return itemCount > 1 ? crossfadeDurationForPair(itemDuration, itemDuration, settings) : 0;
+}
+function imageTimelineDuration(itemCount, itemDuration, settings) {
+  if (!itemCount) return 0;
+  const overlap = imageCrossfadeDuration(itemCount, itemDuration, settings);
+  return itemCount * itemDuration - Math.max(0, itemCount - 1) * overlap;
+}
+function videoTimelineDuration(items, settings) {
+  if (!Array.isArray(items) || !items.length) return 0;
+  let total = items.reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
+  if (settings && settings.effect === "cross-dissolve") {
+    for (let i = 0; i < items.length - 1; i++) {
+      total -= crossfadeDurationForPair(items[i].duration, items[i + 1].duration, settings);
+    }
+  }
+  return Math.max(0, total);
+}
+function drawImageSequenceFrame(items, elapsed, itemDuration, fitMode, settings, targetCanvas = canvas) {
+  const overlap = imageCrossfadeDuration(items.length, itemDuration, settings);
+  if (overlap > 0) {
+    const step = itemDuration - overlap;
+    const index = Math.min(items.length - 1, Math.max(0, Math.floor(elapsed / step)));
+    const localTime = Math.max(0, elapsed - index * step);
+    if (index > 0 && localTime < overlap) {
+      const progress = Math.max(0, Math.min(1, localTime / overlap));
+      drawMedia(items[index - 1].image, targetCanvas, fitMode, true);
+      drawMedia(items[index].image, targetCanvas, fitMode, false, progress);
+    } else {
+      drawMedia(items[index].image, targetCanvas, fitMode, true);
+    }
+    return;
+  }
+  const index = Math.min(items.length - 1, Math.max(0, Math.floor(elapsed / itemDuration)));
+  const localTime = Math.max(0, elapsed - index * itemDuration);
+  const opacity = imageTransitionOpacity(index, localTime, items.length, itemDuration, settings);
+  drawTransitionMedia(items[index].image, targetCanvas, fitMode, settings, opacity);
+}
+function drawVideoSequenceFrame(state, items, fitMode, settings, targetCanvas = canvas) {
+  if (!state || !state.current || state.current.readyState < 2) return 0;
+  if (state.incoming && state.overlap > 0 && state.incoming.readyState >= 2) {
+    const progress = Math.max(0, Math.min(1, (state.current.currentTime - state.transitionStart) / state.overlap));
+    drawMedia(state.current, targetCanvas, fitMode, true);
+    drawMedia(state.incoming, targetCanvas, fitMode, false, progress);
+    return progress;
+  }
+  const item = items[state.index];
+  const duration = Number.isFinite(state.current.duration) ? state.current.duration : (item && item.duration);
+  const opacity = videoTransitionOpacity(state.index, state.current.currentTime, duration, items.length, settings);
+  drawTransitionMedia(state.current, targetCanvas, fitMode, settings, opacity);
+  return 0;
 }
 function drawTransitionMedia(source, targetCanvas, fitMode, settings, opacity) {
   drawMedia(source, targetCanvas, fitMode);
@@ -464,24 +558,30 @@ function getCanvasDimensions(mode, items) {
   }
   return chooseCanvasSize(width,height);
 }
-function loadVideoItem(item) {
+function loadVideoItem(item, element = videoEl) {
   return new Promise((resolve, reject) => {
     let settled = false;
+    const isPrimary = element === videoEl;
+    const getActiveCancel = () => isPrimary ? activeVideoLoadCancel : activeTransitionVideoLoadCancel;
+    const setActiveCancel = value => {
+      if (isPrimary) activeVideoLoadCancel = value;
+      else activeTransitionVideoLoadCancel = value;
+    };
     const cleanup = () => {
       clearTimeout(timer);
-      videoEl.removeEventListener("loadedmetadata", onLoaded);
-      videoEl.removeEventListener("error", onError);
-      videoEl.removeEventListener("abort", onAbort);
+      element.removeEventListener("loadedmetadata", onLoaded);
+      element.removeEventListener("error", onError);
+      element.removeEventListener("abort", onAbort);
     };
     const finish = (callback, value) => {
       if (settled) return;
       settled = true;
       cleanup();
-      if (activeVideoLoadCancel === cancelLoad) activeVideoLoadCancel = null;
+      if (getActiveCancel() === cancelLoad) setActiveCancel(null);
       callback(value);
     };
     const onLoaded = () => {
-      const metadata = {duration:videoEl.duration,width:videoEl.videoWidth,height:videoEl.videoHeight};
+      const metadata = {duration:element.duration,width:element.videoWidth,height:element.videoHeight};
       if (!Number.isFinite(metadata.duration) || metadata.duration <= 0 || !metadata.width || !metadata.height) {
         finish(reject, new Error(item.file.name + " 영상의 길이 또는 해상도를 확인할 수 없습니다."));
         return;
@@ -489,31 +589,33 @@ function loadVideoItem(item) {
       finish(resolve, metadata);
     };
     const onError = () => {
-      const code = videoEl.error ? videoEl.error.code : 0;
+      const code = element.error ? element.error.code : 0;
       const reasons = {1:"재생이 중단되었습니다.",2:"파일을 읽는 중 네트워크 오류가 발생했습니다.",3:"영상 디코딩에 실패했습니다.",4:"지원하지 않는 영상 형식 또는 코덱입니다."};
       finish(reject, new Error(item.file.name + " 파일을 열 수 없습니다. " + (reasons[code] || "파일 손상 여부와 브라우저 지원 형식을 확인해주세요.")));
     };
     const onAbort = () => finish(reject, new Error(item.file.name + " 영상 로딩이 중단되었습니다."));
     const cancelLoad = () => { const error = new Error("영상 로딩이 취소되었습니다."); error.name = "AbortError"; finish(reject, error); };
     const timer = setTimeout(() => finish(reject, new Error(item.file.name + " 영상 정보를 30초 안에 불러오지 못했습니다. 파일 손상 또는 브라우저 호환성을 확인해주세요.")), 30000);
-    activeVideoLoadCancel = cancelLoad;
-    videoEl.pause();
-    videoEl.addEventListener("loadedmetadata", onLoaded);
-    videoEl.addEventListener("error", onError);
-    videoEl.addEventListener("abort", onAbort);
-    videoEl.src = item.url;
-    videoEl.load();
+    setActiveCancel(cancelLoad);
+    element.pause();
+    element.addEventListener("loadedmetadata", onLoaded);
+    element.addEventListener("error", onError);
+    element.addEventListener("abort", onAbort);
+    element.src = item.url;
+    element.load();
   });
 }
-function waitForVideoEnd(item, timeoutMs) {
+function waitForVideoEnd(item, timeoutMs, element = videoEl, shouldCancel = () => false) {
   let cancelWait;
   const promise = new Promise((resolve, reject) => {
     let settled = false;
+    let pollTimer = null;
     const cleanup = () => {
       clearTimeout(timer);
-      videoEl.removeEventListener("ended", onEnded);
-      videoEl.removeEventListener("error", onError);
-      videoEl.removeEventListener("abort", onAbort);
+      if (pollTimer) clearTimeout(pollTimer);
+      element.removeEventListener("ended", onEnded);
+      element.removeEventListener("error", onError);
+      element.removeEventListener("abort", onAbort);
     };
     const finish = (callback, value) => {
       if (settled) return;
@@ -524,23 +626,135 @@ function waitForVideoEnd(item, timeoutMs) {
     const onEnded = () => finish(resolve);
     const onError = () => finish(reject, new Error(item.file.name + " 재생 중 오류가 발생했습니다. 영상 코덱 또는 파일 손상 여부를 확인해주세요."));
     const onAbort = () => finish(reject, new Error(item.file.name + " 재생이 중단되었습니다."));
+    const pollCancel = () => {
+      if (settled) return;
+      if (shouldCancel()) {
+        const error = new Error("영상 재생이 취소되었습니다."); error.name = "AbortError";
+        finish(reject, error); return;
+      }
+      pollTimer = setTimeout(pollCancel, 100);
+    };
     const timer = setTimeout(() => finish(reject, new Error(item.file.name + " 재생이 완료되지 않았습니다.")), timeoutMs);
-    cancelWait = () => finish(reject, new Error(item.file.name + " 재생 대기가 취소되었습니다."));
-    videoEl.addEventListener("ended", onEnded);
-    videoEl.addEventListener("error", onError);
-    videoEl.addEventListener("abort", onAbort);
+    cancelWait = () => { const error = new Error(item.file.name + " 재생 대기가 취소되었습니다."); error.name = "AbortError"; finish(reject, error); };
+    element.addEventListener("ended", onEnded);
+    element.addEventListener("error", onError);
+    element.addEventListener("abort", onAbort);
+    pollCancel();
+  });
+  return {promise, cancel:() => cancelWait && cancelWait()};
+}
+function waitForVideoTime(element, targetTime, item, timeoutMs, shouldCancel = () => false) {
+  let cancelWait;
+  const promise = new Promise((resolve, reject) => {
+    let settled = false;
+    let pollTimer = null;
+    const cleanup = () => {
+      clearTimeout(timer);
+      if (pollTimer) clearTimeout(pollTimer);
+      element.removeEventListener("error", onError);
+      element.removeEventListener("abort", onAbort);
+    };
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onError = () => finish(reject, new Error(item.file.name + " 전환 중 영상 재생 오류가 발생했습니다."));
+    const onAbort = () => finish(reject, new Error(item.file.name + " 전환 중 영상 재생이 중단되었습니다."));
+    const poll = () => {
+      if (settled) return;
+      if (shouldCancel()) {
+        const error = new Error("영상 전환이 취소되었습니다."); error.name = "AbortError"; finish(reject, error); return;
+      }
+      if (element.currentTime >= targetTime || element.ended) { finish(resolve); return; }
+      pollTimer = setTimeout(poll, 25);
+    };
+    const timer = setTimeout(() => finish(reject, new Error(item.file.name + " 전환 시점을 기다리는 시간이 초과되었습니다.")), timeoutMs);
+    cancelWait = () => { const error = new Error("영상 전환 대기가 취소되었습니다."); error.name = "AbortError"; finish(reject, error); };
+    element.addEventListener("error", onError);
+    element.addEventListener("abort", onAbort);
+    poll();
   });
   return {promise, cancel:() => cancelWait && cancelWait()};
 }
 async function prepareVideoMetadata(items) {
   const results = [];
   for (const item of items) {
-    const metadata = await loadVideoItem(item);
+    const metadata = await loadVideoItem(item, videoEl);
     if (exporting) checkExportCancelled();
     item.duration = metadata.duration; item.width = metadata.width; item.height = metadata.height;
     results.push(metadata);
   }
   return results;
+}
+async function playVideoSequence(items, settings, onState, options = {}) {
+  const shouldCancel = options.shouldCancel || (() => false);
+  const preview = Boolean(options.preview);
+  let current = videoEl;
+  let incoming = transitionVideoEl;
+  const checkCancelled = () => {
+    if (shouldCancel() || (exporting && exportCancelRequested)) {
+      const error = new Error("영상 이어붙이기가 취소되었습니다."); error.name = "AbortError"; throw error;
+    }
+  };
+  const setState = state => { if (typeof onState === "function") onState(state); };
+  const waitForCurrentEnd = async item => {
+    const waiter = waitForVideoEnd(item, Math.max(30000, (item.duration + 10) * 1000), current, shouldCancel);
+    if (preview) activePreviewVideoWait = waiter;
+    else activePlaybackWait = waiter;
+    try { await waiter.promise; }
+    finally {
+      if (preview && activePreviewVideoWait === waiter) activePreviewVideoWait = null;
+      if (!preview && activePlaybackWait === waiter) activePlaybackWait = null;
+    }
+  };
+  try {
+    await loadVideoItem(items[0], current);
+    for (let index = 0; index < items.length; index++) {
+      checkCancelled();
+      const item = items[index];
+      const nextItem = items[index + 1];
+      const overlap = nextItem ? crossfadeDurationForPair(item.duration, nextItem.duration, settings) : 0;
+      const nextLoad = nextItem
+        ? loadVideoItem(nextItem, incoming).then(() => ({error:null}), error => ({error}))
+        : Promise.resolve({error:null});
+      current.currentTime = index === 0 ? 0 : current.currentTime;
+      await current.play();
+      setState({current,incoming:null,index,overlap:0,transitionStart:0});
+      if (!nextItem) {
+        await waitForCurrentEnd(item);
+        break;
+      }
+      if (overlap > 0) {
+        const targetTime = Math.max(0, item.duration - overlap);
+        const timeWait = waitForVideoTime(current, targetTime, item, Math.max(30000, (item.duration + 10) * 1000), shouldCancel);
+        await timeWait.promise;
+        checkCancelled();
+        const loaded = await nextLoad;
+        if (loaded.error) throw loaded.error;
+        incoming.currentTime = 0;
+        await incoming.play();
+        const transitionStart = current.currentTime;
+        setState({current,incoming,index,overlap,transitionStart});
+        await waitForCurrentEnd(item);
+      } else {
+        await waitForCurrentEnd(item);
+        checkCancelled();
+        const loaded = await nextLoad;
+        if (loaded.error) throw loaded.error;
+        incoming.currentTime = 0;
+        await incoming.play();
+      }
+      checkCancelled();
+      current.pause();
+      [current,incoming] = [incoming,current];
+      setState({current,incoming:null,index:index + 1,overlap:0,transitionStart:0});
+    }
+  } finally {
+    current.pause(); incoming.pause();
+    setVideoAudioBlend(0);
+  }
 }
 function previewImages() {
   stopPreview();
@@ -551,7 +765,7 @@ function previewImages() {
   $("placeholder").classList.add("ve-hidden");
   const seconds = Number($("slideDuration").value) || 3;
   const settings = transitionSettings();
-  const total = imageItems.length * seconds;
+  const total = imageTimelineDuration(imageItems.length, seconds, settings);
   const start = performance.now();
   if (audioUrl) {
     bgAudio.currentTime = 0;
@@ -562,10 +776,7 @@ function previewImages() {
   const render = () => {
     if (session !== activeSession) return;
     const elapsed = (performance.now() - start) / 1000;
-    const index = Math.min(imageItems.length - 1, Math.floor(elapsed / seconds));
-    const localTime = Math.max(0, elapsed - index * seconds);
-    const opacity = imageTransitionOpacity(index, localTime, imageItems.length, seconds, settings);
-    drawTransitionMedia(imageItems[index].image, canvas, $("fitMode").value, settings, opacity);
+    drawImageSequenceFrame(imageItems, elapsed, seconds, $("fitMode").value, settings);
     if (elapsed >= total) { stopPreview(); setStatus("슬라이드쇼 미리보기가 끝났습니다.", "success"); return; }
     previewFrame = requestAnimationFrame(render);
   };
@@ -579,48 +790,39 @@ async function previewVideos() {
     if (session !== activeSession) return;
     const dimensions = getCanvasDimensions("videos", videoItems);
     applyCanvasDimensions(dimensions.width,dimensions.height);
-    // 미리보기에도 인코딩과 동일한 Canvas 합성 결과를 표시합니다.
-    // 가로·세로 영상이 섞여 있어도 최종 출력의 여백/잘림 상태를 그대로 확인할 수 있습니다.
-    videoEl.classList.add("ve-hidden"); canvas.classList.remove("ve-hidden");
+    videoEl.classList.add("ve-hidden"); transitionVideoEl.classList.add("ve-hidden"); canvas.classList.remove("ve-hidden");
     $("placeholder").classList.add("ve-hidden");
     const settings = transitionSettings();
     const useBackground = Boolean(audioUrl);
-    videoEl.muted = useBackground || $("muteSource").checked;
-    if (useBackground) { bgAudio.currentTime = 0; bgAudio.loop = true; bgAudio.volume = Number($("audioVolume").value) / 100; bgAudio.play().catch(()=>{}); }
-    let index = 0;
-    let currentIndex = 0;
-    const playNext = async () => {
-      if (session !== activeSession) return;
-      if (index >= videoItems.length) { stopPreview(); setStatus("동영상 미리보기가 끝났습니다.", "success"); return; }
-      const item = videoItems[index];
-      currentIndex = index;
-      index++;
-      try {
-        await loadVideoItem(item);
-        if (session !== activeSession) return false;
-        await videoEl.play();
-        return true;
-      } catch (error) {
-        if (session === activeSession) { stopPreview(); setStatus(friendlyError(error), "error"); }
-        return false;
-      }
-    };
-    videoEl.onended = () => { playNext(); };
+    videoAudioEnabled = !useBackground && !$("muteSource").checked;
+    videoEl.muted = false; transitionVideoEl.muted = false;
+    setVideoAudioBlend(0);
+    if (useBackground) {
+      bgAudio.currentTime = 0; bgAudio.loop = true;
+      bgAudio.volume = Number($("audioVolume").value) / 100;
+      bgAudio.play().catch(()=>{});
+    }
+    let videoState = {current:videoEl,incoming:null,index:0,overlap:0,transitionStart:0};
     previewRunning = true; updateButtons();
-    const started = await playNext();
-    if (!started || session !== activeSession) return;
     const draw = () => {
       if (session !== activeSession) return;
-      if (videoEl.readyState >= 2 && !videoEl.paused) {
-        const duration = Number.isFinite(videoEl.duration) ? videoEl.duration : videoItems[currentIndex].duration;
-        const opacity = videoTransitionOpacity(currentIndex, videoEl.currentTime, duration, videoItems.length, settings);
-        drawTransitionMedia(videoEl, canvas, $("fitMode").value, settings, opacity);
+      if (videoState && videoState.current && !videoState.current.paused) {
+        const blend = drawVideoSequenceFrame(videoState,videoItems,$("fitMode").value,settings);
+        setVideoAudioBlend(blend);
       }
       previewFrame = requestAnimationFrame(draw);
     };
     draw();
-    setStatus(metadata.length + "개 동영상을 순서대로 미리보기 중입니다. 출력 크기: " + dimensions.width + "×" + dimensions.height + (dimensions.portrait ? " (세로형)" : " (가로형)"));
-  } catch (error) { stopPreview(); setStatus(error.message, "error"); }
+    await playVideoSequence(videoItems,settings,state=>{videoState=state;},{preview:true,shouldCancel:()=>session !== activeSession});
+    if (session === activeSession) {
+      stopPreview();
+      setStatus(metadata.length + "개 동영상 미리보기가 끝났습니다. 출력 크기: " + dimensions.width + "×" + dimensions.height + (dimensions.portrait ? " (세로형)" : " (가로형)"),"success");
+    }
+  } catch (error) {
+    if (session !== activeSession || error.name === "AbortError") return;
+    stopPreview();
+    setStatus(friendlyError(error),"error");
+  }
 }
 async function startPreview() {
   if (!ready() || exporting) return;
@@ -677,7 +879,8 @@ function cancelExport() {
   exportCancelRequested = true;
   if (activePlaybackWait) activePlaybackWait.cancel();
   if (activeVideoLoadCancel) activeVideoLoadCancel();
-  videoEl.pause(); bgAudio.pause();
+  if (activeTransitionVideoLoadCancel) activeTransitionVideoLoadCancel();
+  videoEl.pause(); transitionVideoEl.pause(); bgAudio.pause();
   if (activeFFmpeg) { try { activeFFmpeg.terminate(); } catch (error) { console.warn("FFmpeg 중단 실패:", error); } }
   setStatus("작업 중단을 요청했습니다. 현재 처리 단계를 정리하고 있습니다.");
 }
@@ -722,8 +925,8 @@ async function exportVideo() {
     applyCanvasDimensions(dims.width,dims.height);
     setStatus("출력 화면 준비 완료: " + dims.width + "×" + dims.height + (dims.portrait ? " (세로형)" : " (가로형)") + ". 미디어를 처리하고 있습니다.");
     const totalDuration = snapshot.mode === "images"
-      ? snapshot.images.length * snapshot.slideSeconds
-      : snapshot.videos.reduce((sum,item)=>sum + item.duration,0);
+      ? imageTimelineDuration(snapshot.images.length,snapshot.slideSeconds,snapshot.transition)
+      : videoTimelineDuration(snapshot.videos,snapshot.transition);
     if (!Number.isFinite(totalDuration) || totalDuration <= 0) throw new Error("영상 길이를 확인할 수 없습니다.");
     const estimatedRecordingBytes = totalDuration * RECORDING_BITRATE / 8;
     if (estimatedRecordingBytes > MAX_RECORDED_BYTES) {
@@ -732,7 +935,9 @@ async function exportVideo() {
     checkExportCancelled();
     await ensureAudioGraph();
     checkExportCancelled();
-    videoEl.muted = snapshot.mode === "videos" && (Boolean(snapshot.audioUrl) || snapshot.mute);
+    videoAudioEnabled = snapshot.mode === "videos" && !snapshot.audioUrl && !snapshot.mute;
+    videoEl.muted = false; transitionVideoEl.muted = false;
+    setVideoAudioBlend(0);
     bgAudio.volume = snapshot.volume;
     if (snapshot.audioUrl) { bgAudio.src = snapshot.audioUrl; bgAudio.loop = true; bgAudio.currentTime = 0; }
     canvasStream = canvas.captureStream(30);
@@ -759,55 +964,36 @@ async function exportVideo() {
     let startedAt = 0;
     const drawImages = () => {
       const elapsed = (performance.now()-startedAt)/1000;
-      const index = Math.min(snapshot.images.length-1,Math.floor(elapsed/snapshot.slideSeconds));
-      const localTime = Math.max(0, elapsed - index * snapshot.slideSeconds);
-      const opacity = imageTransitionOpacity(index,localTime,snapshot.images.length,snapshot.slideSeconds,snapshot.transition);
-      drawTransitionMedia(snapshot.images[index].image,canvas,snapshot.fit,snapshot.transition,opacity);
+      drawImageSequenceFrame(snapshot.images,elapsed,snapshot.slideSeconds,snapshot.fit,snapshot.transition,canvas);
       progressEl.value = Math.min(99,elapsed/totalDuration*100);
       if (elapsed >= totalDuration) return;
       raf = requestAnimationFrame(drawImages);
     };
-    let currentVideoIndex = 0;
+    let videoState = {current:videoEl,incoming:null,index:0,overlap:0,transitionStart:0};
     const drawVideo = () => {
-      if (videoEl.readyState >= 2) {
-        const item = snapshot.videos[currentVideoIndex];
-        const opacity = item ? videoTransitionOpacity(currentVideoIndex,videoEl.currentTime,item.duration,snapshot.videos.length,snapshot.transition) : 0;
-        drawTransitionMedia(videoEl,canvas,snapshot.fit,snapshot.transition,opacity);
+      if (videoState && videoState.current && !videoState.current.paused) {
+        const blend = drawVideoSequenceFrame(videoState,snapshot.videos,snapshot.fit,snapshot.transition,canvas);
+        setVideoAudioBlend(blend);
       }
       raf = requestAnimationFrame(drawVideo);
     };
     recorder.start(1000);
     if (snapshot.audioUrl) { await bgAudio.play(); audioStarted = true; }
     if (snapshot.mode === "images") {
+      videoAudioEnabled = false; setVideoAudioBlend(0);
       startedAt = performance.now();
       drawImages();
       await waitForExport(totalDuration * 1000);
     } else {
-      let elapsedTotal = 0;
+      videoAudioEnabled = !snapshot.audioUrl && !snapshot.mute;
+      setVideoAudioBlend(0);
       drawVideo();
-      for (let i=0;i<snapshot.videos.length;i++) {
-        const item = snapshot.videos[i];
-        currentVideoIndex = i;
-        setStatus("동영상 이어붙이기 녹화 중: " + (i+1) + " / " + snapshot.videos.length);
-        await loadVideoItem(item);
-        videoEl.currentTime = 0;
-        checkExportCancelled();
-        const playbackWait = waitForVideoEnd(item, Math.max(30000, (item.duration + 10) * 1000));
-        activePlaybackWait = playbackWait;
-        try {
-          await videoEl.play();
-          await playbackWait.promise;
-        } catch (error) {
-          playbackWait.cancel();
-          await playbackWait.promise.catch(() => {});
-          throw error;
-        } finally {
-          if (activePlaybackWait === playbackWait) activePlaybackWait = null;
-        }
-        checkExportCancelled();
-        elapsedTotal += item.duration;
-        progressEl.value = Math.min(99,elapsedTotal/totalDuration*100);
-      }
+      await playVideoSequence(snapshot.videos,snapshot.transition,state=>{
+        videoState = state;
+        setStatus("동영상 이어붙이기 녹화 중: " + (state.index + 1) + " / " + snapshot.videos.length);
+      },{shouldCancel:()=>exportCancelRequested});
+      checkExportCancelled();
+      progressEl.value = 99;
     }
     cancelAnimationFrame(raf);
     videoEl.pause(); bgAudio.pause();
@@ -828,7 +1014,8 @@ async function exportVideo() {
     cancelAnimationFrame(raf);
     // 실패한 경우에도 녹화 청크와 스트림 참조를 즉시 정리합니다.
     chunks.length = 0;
-    videoEl.pause(); bgAudio.pause(); videoEl.muted = false;
+    videoEl.pause(); transitionVideoEl.pause(); bgAudio.pause(); videoEl.muted = false; transitionVideoEl.muted = false;
+    setVideoAudioBlend(0); videoAudioEnabled = true;
     if (activePlaybackWait) { activePlaybackWait.cancel(); activePlaybackWait = null; }
     stopRecorder(recorder);
     stopStreamTracks(combinedStream,canvasStream);
@@ -926,7 +1113,11 @@ audioInput.addEventListener("change",event=>{
   setStatus("배경음악을 추가했습니다: "+file.name);
 });
 function updateTransitionUI() {
-  $("transitionDurationField").classList.toggle("ve-hidden", $("transitionEffect").value === "none");
+  const effect = $("transitionEffect").value;
+  $("transitionDurationField").classList.toggle("ve-hidden", effect === "none");
+  $("transitionNote").textContent = effect === "cross-dissolve"
+    ? "두 장면이 동시에 재생되며 자연스럽게 섞입니다. 겹치는 시간만큼 전체 영상 길이가 짧아지고, 짧은 장면에서는 각 장면 길이의 절반까지 자동 제한됩니다."
+    : "검은색·흰색 페이드는 장면 사이에 지정한 색상을 거쳐 전환되며 원본 길이를 유지합니다.";
 }
 $("sourceMode").addEventListener("change",setModeUI);
 $("transitionEffect").addEventListener("change",updateTransitionUI);
