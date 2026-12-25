@@ -394,7 +394,14 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       if (taskId !== resizeGeneration) return;
       console.error("MP4 변환 실패:",error);
       const message = error && error.message ? error.message : String(error);
-      setResizeStatus("MP4 변환에 실패했습니다. 메모리 부족 또는 지원하지 않는 코덱일 수 있습니다. (" + message + ")","error");
+      if (message.includes("초과")) {
+        if (resizeEngine) resizeEngine.dispose();
+        resizeEngine = null;
+        resizeReady = false;
+        setResizeStatus("처리 시간이 초과되어 변환 엔진을 정리했습니다. 원본 동영상을 다시 선택한 뒤 재시도해주세요. (" + message + ")","error");
+      } else {
+        setResizeStatus("MP4 변환에 실패했습니다. 메모리 부족 또는 지원하지 않는 코덱일 수 있습니다. (" + message + ")","error");
+      }
     } finally {
       if (taskId === resizeGeneration) setBusy(false);
     }
