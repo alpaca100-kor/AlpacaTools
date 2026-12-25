@@ -111,7 +111,7 @@
           <option value="2">2초</option>
           <option value="3">3초</option>
         </select>
-        <p class="ve-note">전환 시간은 장면이 바뀌기 전후에 절반씩 적용됩니다. 원본 영상 및 이미지 표시 시간은 줄어들지 않습니다.</p>
+        <p class="ve-note">전환 시간은 장면이 바뀌기 전후에 절반씩 적용됩니다. 원본 영상 및 이미지 표시 시간은 유지되며, 짧은 장면에서는 전환 시간이 장면 길이에 맞춰 자동으로 제한됩니다.</p>
       </div>
       <div class="ve-grid">
         <div class="ve-field">
@@ -925,7 +925,11 @@ audioInput.addEventListener("change",event=>{
   revokeUrl(previousUrl);
   setStatus("배경음악을 추가했습니다: "+file.name);
 });
+function updateTransitionUI() {
+  $("transitionDurationField").classList.toggle("ve-hidden", $("transitionEffect").value === "none");
+}
 $("sourceMode").addEventListener("change",setModeUI);
+$("transitionEffect").addEventListener("change",updateTransitionUI);
 $("previewBtn").addEventListener("click",startPreview);
 $("stopBtn").addEventListener("click",()=>{stopPreview();setStatus("미리보기를 정지했습니다.");});
 $("exportBtn").addEventListener("click",exportVideo);
@@ -940,7 +944,7 @@ window.addEventListener("beforeunload",()=>{
   imageItems.forEach(item=>revokeUrl(item.url));
   revokeUrl(audioUrl); revokeUrl(outputUrl);
 });
-renderList("videos"); renderList("images"); updateButtons();
+renderList("videos"); renderList("images"); updateTransitionUI(); updateButtons();
 </script>
 </body>
 </html>
