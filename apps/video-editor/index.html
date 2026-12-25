@@ -406,11 +406,18 @@ async function ensureAudioGraph() {
   if (audioContext.state === "closed") throw new Error("오디오 처리 환경이 종료되었습니다. 페이지를 새로고침한 뒤 다시 시도해주세요.");
   await audioContext.resume();
 }
-function setVideoAudioBlend(progress = 0) {
+function setVideoAudioBlend(progress = 0, currentElement = videoEl, incomingElement = null) {
   const value = Math.max(0, Math.min(1, Number(progress) || 0));
   const scale = videoAudioEnabled ? 1 : 0;
-  if (videoAudioGain) videoAudioGain.gain.value = Math.cos(value * Math.PI / 2) * scale;
-  if (transitionVideoAudioGain) transitionVideoAudioGain.gain.value = Math.sin(value * Math.PI / 2) * scale;
+  const currentGain = Math.cos(value * Math.PI / 2) * scale;
+  const incomingGain = Math.sin(value * Math.PI / 2) * scale;
+  if (currentElement === transitionVideoEl) {
+    if (videoAudioGain) videoAudioGain.gain.value = incomingElement ? incomingGain : 0;
+    if (transitionVideoAudioGain) transitionVideoAudioGain.gain.value = currentGain;
+  } else {
+    if (videoAudioGain) videoAudioGain.gain.value = currentGain;
+    if (transitionVideoAudioGain) transitionVideoAudioGain.gain.value = incomingElement ? incomingGain : 0;
+  }
 }
 function drawMedia(source, targetCanvas, fitMode, clear = true, opacity = 1) {
   const width = targetCanvas.width, height = targetCanvas.height;
@@ -765,7 +772,7 @@ async function playVideoSequence(items, settings, onState, options = {}) {
     }
   } finally {
     current.pause(); incoming.pause();
-    setVideoAudioBlend(0);
+    setVideoAudioBlend(0,current,null);
   }
 }
 function previewImages() {
@@ -822,7 +829,7 @@ async function previewVideos() {
       if (session !== activeSession) return;
       if (videoState && videoState.current && !videoState.current.paused) {
         const blend = drawVideoSequenceFrame(videoState,videoItems,$("fitMode").value,settings);
-        setVideoAudioBlend(blend);
+        setVideoAudioBlend(blend,videoState.current,videoState.incoming);
       }
       previewFrame = requestAnimationFrame(draw);
     };
@@ -989,13 +996,13 @@ async function exportVideo() {
     const drawVideo = () => {
       if (videoState && videoState.current && !videoState.current.paused) {
         const blend = drawVideoSequenceFrame(videoState,snapshot.videos,snapshot.fit,snapshot.transition,canvas);
-        setVideoAudioBlend(blend);
+        setVideoAudioBlend(blend,videoState.current,videoState.incoming);
         const elapsed = snapshot.videos.slice(0,videoState.index).reduce((sum,item)=>sum + item.duration,0);
         const currentTime = videoState.current.currentTime;
-        const completedOverlap = snapshot.transition.effect === "cross-dissolve" && videoState.index > 0
-          ? crossfadeDurationForPair(snapshot.videos[videoState.index - 1].duration,snapshot.videos[videoState.index].duration,snapshot.transition)
+        const completedOverlap = snapshot.transition.effect === "cross-dissolve"
+          ? snapshot.videos.slice(0,videoState.index).reduce((sum,item,i)=>sum + crossfadeDurationForPair(item.duration,snapshot.videos[i + 1].duration,snapshot.transition),0)
           : 0;
-        const timelineElapsed = elapsed + currentTime - completedOverlap;
+        const timelineElapsed = elapsed - completedOverlap + currentTime;
         progressEl.value = Math.max(0,Math.min(99,timelineElapsed/totalDuration*100));
       }
       raf = requestAnimationFrame(drawVideo);
