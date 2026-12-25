@@ -93,6 +93,26 @@
         <label for="slideDuration">이미지 한 장 표시 시간</label>
         <select id="slideDuration"><option value="2">2초</option><option value="3" selected>3초</option><option value="4">4초</option><option value="5">5초</option><option value="7">7초</option><option value="10">10초</option></select>
       </div>
+      <div class="ve-field">
+        <label for="transitionEffect">장면 전환 효과</label>
+        <select id="transitionEffect">
+          <option value="none" selected>없음 (즉시 전환)</option>
+          <option value="fade-black">검은색 페이드</option>
+          <option value="fade-white">흰색 페이드</option>
+        </select>
+        <p class="ve-note">각 동영상 또는 이미지가 바뀌는 지점에서 화면이 지정한 색상으로 서서히 전환된 후 다음 장면이 나타납니다.</p>
+      </div>
+      <div class="ve-field" id="transitionDurationField">
+        <label for="transitionDuration">전환 시간</label>
+        <select id="transitionDuration">
+          <option value="0.5">0.5초</option>
+          <option value="1" selected>1초</option>
+          <option value="1.5">1.5초</option>
+          <option value="2">2초</option>
+          <option value="3">3초</option>
+        </select>
+        <p class="ve-note">전환 시간은 장면이 바뀌기 전후에 절반씩 적용됩니다. 원본 영상 및 이미지 표시 시간은 줄어들지 않습니다.</p>
+      </div>
       <div class="ve-grid">
         <div class="ve-field">
           <label for="resolution">출력 해상도</label>
@@ -362,14 +382,44 @@ async function ensureAudioGraph() {
 }
 function drawMedia(source, targetCanvas, fitMode) {
   const width = targetCanvas.width, height = targetCanvas.height;
-  ctxFor(targetCanvas).fillStyle = "#000";
-  ctxFor(targetCanvas).fillRect(0, 0, width, height);
+  const targetContext = ctxFor(targetCanvas);
+  targetContext.fillStyle = "#000";
+  targetContext.fillRect(0, 0, width, height);
   const sw = source.videoWidth || source.naturalWidth;
   const sh = source.videoHeight || source.naturalHeight;
   if (!sw || !sh) return;
   const scale = fitMode === "cover" ? Math.max(width / sw, height / sh) : Math.min(width / sw, height / sh);
   const dw = sw * scale, dh = sh * scale;
-  ctxFor(targetCanvas).drawImage(source, (width - dw) / 2, (height - dh) / 2, dw, dh);
+  targetContext.drawImage(source, (width - dw) / 2, (height - dh) / 2, dw, dh);
+}
+function transitionSettings() {
+  const effect = $("transitionEffect").value;
+  const duration = Math.max(0, Number($("transitionDuration").value) || 0);
+  return {effect, duration:effect === "none" ? 0 : duration, color:effect === "fade-white" ? "#fff" : "#000"};
+}
+function drawTransitionMedia(source, targetCanvas, fitMode, settings, opacity) {
+  drawMedia(source, targetCanvas, fitMode);
+  if (!settings || !settings.duration || !Number.isFinite(opacity) || opacity <= 0) return;
+  const targetContext = ctxFor(targetCanvas);
+  targetContext.save();
+  targetContext.globalAlpha = Math.max(0, Math.min(1, opacity));
+  targetContext.fillStyle = settings.color;
+  targetContext.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
+  targetContext.restore();
+}
+function imageTransitionOpacity(index, localTime, itemCount, itemDuration, settings) {
+  if (!settings || !settings.duration || itemCount < 2) return 0;
+  const half = Math.min(settings.duration / 2, itemDuration / 2);
+  if (index > 0 && localTime < half) return 1 - localTime / half;
+  if (index < itemCount - 1 && localTime > itemDuration - half) return (localTime - (itemDuration - half)) / half;
+  return 0;
+}
+function videoTransitionOpacity(index, currentTime, duration, itemCount, settings) {
+  if (!settings || !settings.duration || itemCount < 2) return 0;
+  const half = Math.min(settings.duration / 2, duration / 2);
+  if (index > 0 && currentTime < half) return 1 - currentTime / half;
+  if (index < itemCount - 1 && currentTime > duration - half) return (currentTime - (duration - half)) / half;
+  return 0;
 }
 function ctxFor(targetCanvas) { return targetCanvas === canvas ? ctx : targetCanvas.getContext("2d"); }
 function chooseCanvasSize(width, height) {
@@ -500,6 +550,7 @@ function previewImages() {
   videoEl.classList.add("ve-hidden"); canvas.classList.remove("ve-hidden");
   $("placeholder").classList.add("ve-hidden");
   const seconds = Number($("slideDuration").value) || 3;
+  const settings = transitionSettings();
   const total = imageItems.length * seconds;
   const start = performance.now();
   if (audioUrl) {
@@ -512,7 +563,9 @@ function previewImages() {
     if (session !== activeSession) return;
     const elapsed = (performance.now() - start) / 1000;
     const index = Math.min(imageItems.length - 1, Math.floor(elapsed / seconds));
-    drawMedia(imageItems[index].image, canvas, $("fitMode").value);
+    const localTime = Math.max(0, elapsed - index * seconds);
+    const opacity = imageTransitionOpacity(index, localTime, imageItems.length, seconds, settings);
+    drawTransitionMedia(imageItems[index].image, canvas, $("fitMode").value, settings, opacity);
     if (elapsed >= total) { stopPreview(); setStatus("슬라이드쇼 미리보기가 끝났습니다.", "success"); return; }
     previewFrame = requestAnimationFrame(render);
   };
@@ -530,14 +583,18 @@ async function previewVideos() {
     // 가로·세로 영상이 섞여 있어도 최종 출력의 여백/잘림 상태를 그대로 확인할 수 있습니다.
     videoEl.classList.add("ve-hidden"); canvas.classList.remove("ve-hidden");
     $("placeholder").classList.add("ve-hidden");
+    const settings = transitionSettings();
     const useBackground = Boolean(audioUrl);
     videoEl.muted = useBackground || $("muteSource").checked;
     if (useBackground) { bgAudio.currentTime = 0; bgAudio.loop = true; bgAudio.volume = Number($("audioVolume").value) / 100; bgAudio.play().catch(()=>{}); }
     let index = 0;
+    let currentIndex = 0;
     const playNext = async () => {
       if (session !== activeSession) return;
       if (index >= videoItems.length) { stopPreview(); setStatus("동영상 미리보기가 끝났습니다.", "success"); return; }
-      const item = videoItems[index++];
+      const item = videoItems[index];
+      currentIndex = index;
+      index++;
       try {
         await loadVideoItem(item);
         if (session !== activeSession) return false;
@@ -554,7 +611,11 @@ async function previewVideos() {
     if (!started || session !== activeSession) return;
     const draw = () => {
       if (session !== activeSession) return;
-      if (videoEl.readyState >= 2 && !videoEl.paused) drawMedia(videoEl, canvas, $("fitMode").value);
+      if (videoEl.readyState >= 2 && !videoEl.paused) {
+        const duration = Number.isFinite(videoEl.duration) ? videoEl.duration : videoItems[currentIndex].duration;
+        const opacity = videoTransitionOpacity(currentIndex, videoEl.currentTime, duration, videoItems.length, settings);
+        drawTransitionMedia(videoEl, canvas, $("fitMode").value, settings, opacity);
+      }
       previewFrame = requestAnimationFrame(draw);
     };
     draw();
@@ -634,7 +695,7 @@ async function exportVideo() {
   if (supportError) { setStatus(supportError, "error"); return; }
   stopPreview();
   const snapshot = {mode:currentMode(),videos:videoItems.slice(),images:imageItems.slice(),slideSeconds:Number($("slideDuration").value)||3,
-    fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl};
+    transition:transitionSettings(),fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl};
   const selectedFiles = snapshot.mode === "videos" ? snapshot.videos.map(item => item.file) : snapshot.images.map(item => item.file);
   const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
   if (!selectedFiles.length || selectedFiles.some(file => !file || !Number.isFinite(file.size))) {
@@ -699,13 +760,20 @@ async function exportVideo() {
     const drawImages = () => {
       const elapsed = (performance.now()-startedAt)/1000;
       const index = Math.min(snapshot.images.length-1,Math.floor(elapsed/snapshot.slideSeconds));
-      drawMedia(snapshot.images[index].image,canvas,snapshot.fit);
+      const localTime = Math.max(0, elapsed - index * snapshot.slideSeconds);
+      const opacity = imageTransitionOpacity(index,localTime,snapshot.images.length,snapshot.slideSeconds,snapshot.transition);
+      drawTransitionMedia(snapshot.images[index].image,canvas,snapshot.fit,snapshot.transition,opacity);
       progressEl.value = Math.min(99,elapsed/totalDuration*100);
       if (elapsed >= totalDuration) return;
       raf = requestAnimationFrame(drawImages);
     };
+    let currentVideoIndex = 0;
     const drawVideo = () => {
-      if (videoEl.readyState >= 2) drawMedia(videoEl,canvas,snapshot.fit);
+      if (videoEl.readyState >= 2) {
+        const item = snapshot.videos[currentVideoIndex];
+        const opacity = item ? videoTransitionOpacity(currentVideoIndex,videoEl.currentTime,item.duration,snapshot.videos.length,snapshot.transition) : 0;
+        drawTransitionMedia(videoEl,canvas,snapshot.fit,snapshot.transition,opacity);
+      }
       raf = requestAnimationFrame(drawVideo);
     };
     recorder.start(1000);
@@ -719,6 +787,7 @@ async function exportVideo() {
       drawVideo();
       for (let i=0;i<snapshot.videos.length;i++) {
         const item = snapshot.videos[i];
+        currentVideoIndex = i;
         setStatus("동영상 이어붙이기 녹화 중: " + (i+1) + " / " + snapshot.videos.length);
         await loadVideoItem(item);
         videoEl.currentTime = 0;
