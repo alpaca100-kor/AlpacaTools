@@ -131,6 +131,7 @@ function updateButtons() {
   imageInput.disabled = listLocked;
   audioInput.disabled = listLocked;
   $("sourceMode").disabled = listLocked;
+  document.querySelectorAll(".ve-mode-button, #mobileSourceMode").forEach(control => { control.disabled = listLocked; });
   document.querySelectorAll(".ve-list .ve-item").forEach(row => {
     row.draggable = !listLocked;
     row.querySelectorAll("button").forEach(control => { control.disabled = listLocked; });
@@ -219,9 +220,27 @@ function renderList(kind) {
     }));
   });
 }
+function syncModeNavigation() {
+  const mode = currentMode();
+  const images = mode === "images";
+  document.querySelectorAll(".ve-mode-button").forEach(button => {
+    const active = button.dataset.mode === mode;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-pressed", String(active));
+  });
+  const mobileMode = $("mobileSourceMode");
+  if (mobileMode) mobileMode.value = mode;
+  const heading = $("modeHeading");
+  if (heading) heading.textContent = images ? "이미지 슬라이드쇼" : "동영상 이어붙이기";
+  const description = $("modeDescription");
+  if (description) description.textContent = images
+    ? "여러 이미지를 원하는 순서로 배치하고 표시 시간과 장면 전환 효과를 설정합니다."
+    : "여러 동영상을 원하는 순서로 배치하고 장면 전환 효과를 설정합니다.";
+}
 function setModeUI() {
   if (previewBusy() || exporting || pendingImageImports > 0) { updateButtons(); return; }
   const images = currentMode() === "images";
+  syncModeNavigation();
   $("videoSourceField").classList.toggle("ve-hidden", images);
   $("imageSourceField").classList.toggle("ve-hidden", !images);
   $("slideDurationField").classList.toggle("ve-hidden", !images);
@@ -622,6 +641,17 @@ audioInput.addEventListener("change",event=>{
   })();
 });
 
+function selectMode(mode) {
+  if (mode !== "videos" && mode !== "images") return;
+  if (previewBusy() || exporting || pendingImageImports > 0) return;
+  if (currentMode() === mode) return;
+  $("sourceMode").value = mode;
+  $("sourceMode").dispatchEvent(new Event("change",{bubbles:true}));
+}
+document.querySelectorAll(".ve-mode-button").forEach(button => {
+  button.addEventListener("click",() => selectMode(button.dataset.mode));
+});
+$("mobileSourceMode").addEventListener("change",event => selectMode(event.target.value));
 $("sourceMode").addEventListener("change",setModeUI);
 $("previewBtn").addEventListener("click",startPreview);
 $("stopBtn").addEventListener("click",()=>{stopPreview();setStatus("미리보기를 정지했습니다.");});
@@ -649,4 +679,4 @@ window.addEventListener("beforeunload",()=>{
   imageItems.forEach(item=>revokeUrl(item.url));
   revokeUrl(audioUrl); revokeUrl(outputUrl);
 });
-renderList("videos"); renderList("images"); updateButtons();
+renderList("videos"); renderList("images"); syncModeNavigation(); updateButtons();
