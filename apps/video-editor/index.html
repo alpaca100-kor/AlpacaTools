@@ -149,6 +149,8 @@ const videoEl = $("previewVideo");
 const transitionVideoEl = $("transitionVideo");
 const canvas = $("previewCanvas");
 const ctx = canvas.getContext("2d");
+const transitionCanvas = document.createElement("canvas");
+const transitionCtx = transitionCanvas.getContext("2d");
 const statusEl = $("status");
 const progressEl = $("progress");
 const downloadArea = $("downloadArea");
@@ -465,8 +467,7 @@ function drawImageSequenceFrame(items, elapsed, itemDuration, fitMode, settings,
     const localTime = Math.max(0, elapsed - index * step);
     if (index > 0 && localTime < overlap) {
       const progress = Math.max(0, Math.min(1, localTime / overlap));
-      drawMedia(items[index - 1].image, targetCanvas, fitMode, true);
-      drawMedia(items[index].image, targetCanvas, fitMode, false, progress);
+      drawCrossfadeMedia(items[index - 1].image, items[index].image, targetCanvas, fitMode, progress);
     } else {
       drawMedia(items[index].image, targetCanvas, fitMode, true);
     }
@@ -481,8 +482,7 @@ function drawVideoSequenceFrame(state, items, fitMode, settings, targetCanvas = 
   if (!state || !state.current || state.current.readyState < 2) return 0;
   if (state.incoming && state.overlap > 0 && state.incoming.readyState >= 2) {
     const progress = Math.max(0, Math.min(1, (state.current.currentTime - state.transitionStart) / state.overlap));
-    drawMedia(state.current, targetCanvas, fitMode, true);
-    drawMedia(state.incoming, targetCanvas, fitMode, false, progress);
+    drawCrossfadeMedia(state.current, state.incoming, targetCanvas, fitMode, progress);
     return progress;
   }
   const item = items[state.index];
@@ -490,6 +490,17 @@ function drawVideoSequenceFrame(state, items, fitMode, settings, targetCanvas = 
   const opacity = videoTransitionOpacity(state.index, state.current.currentTime, duration, items.length, settings);
   drawTransitionMedia(state.current, targetCanvas, fitMode, settings, opacity);
   return 0;
+}
+function drawCrossfadeMedia(baseSource, incomingSource, targetCanvas, fitMode, progress) {
+  const blend = Math.max(0, Math.min(1, Number(progress) || 0));
+  drawMedia(baseSource, targetCanvas, fitMode, true);
+  if (blend <= 0 || !transitionCtx) return;
+  drawMedia(incomingSource, transitionCanvas, fitMode, true);
+  const targetContext = ctxFor(targetCanvas);
+  targetContext.save();
+  targetContext.globalAlpha = blend;
+  targetContext.drawImage(transitionCanvas, 0, 0, targetCanvas.width, targetCanvas.height);
+  targetContext.restore();
 }
 function drawTransitionMedia(source, targetCanvas, fitMode, settings, opacity) {
   drawMedia(source, targetCanvas, fitMode);
@@ -860,10 +871,12 @@ function applyCanvasDimensions(width, height) {
   try {
     canvas.width = size.width;
     canvas.height = size.height;
+    transitionCanvas.width = size.width;
+    transitionCanvas.height = size.height;
   } catch (error) {
     throw new Error("출력 Canvas를 생성하지 못했습니다. 해상도를 낮추거나 파일 크기를 줄여주세요.");
   }
-  if (canvas.width !== size.width || canvas.height !== size.height || !ctx) {
+  if (canvas.width !== size.width || canvas.height !== size.height || transitionCanvas.width !== size.width || transitionCanvas.height !== size.height || !ctx || !transitionCtx) {
     throw new Error("브라우저가 요청한 Canvas 해상도를 할당하지 못했습니다. 해상도를 낮춰주세요.");
   }
 }
@@ -977,6 +990,13 @@ async function exportVideo() {
       if (videoState && videoState.current && !videoState.current.paused) {
         const blend = drawVideoSequenceFrame(videoState,snapshot.videos,snapshot.fit,snapshot.transition,canvas);
         setVideoAudioBlend(blend);
+        const elapsed = snapshot.videos.slice(0,videoState.index).reduce((sum,item)=>sum + item.duration,0);
+        const currentTime = videoState.current.currentTime;
+        const completedOverlap = snapshot.transition.effect === "cross-dissolve" && videoState.index > 0
+          ? crossfadeDurationForPair(snapshot.videos[videoState.index - 1].duration,snapshot.videos[videoState.index].duration,snapshot.transition)
+          : 0;
+        const timelineElapsed = elapsed + currentTime - completedOverlap;
+        progressEl.value = Math.max(0,Math.min(99,timelineElapsed/totalDuration*100));
       }
       raf = requestAnimationFrame(drawVideo);
     };
