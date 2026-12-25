@@ -217,7 +217,12 @@ function updateButtons() {
   $("sourceMode").disabled = listLocked;
   document.querySelectorAll(".ve-list .ve-item").forEach(row => {
     row.draggable = !listLocked;
-    row.querySelectorAll("button,select").forEach(control => { control.disabled = listLocked; });
+    row.querySelectorAll("button").forEach(control => { control.disabled = listLocked; });
+    const effectSelect = row.querySelector('select[data-transition="effect"]');
+    row.querySelectorAll('select[data-transition]').forEach(control => {
+      const durationDisabled = control.dataset.transition === "duration" && effectSelect && effectSelect.value === "none";
+      control.disabled = listLocked || Boolean(durationDisabled);
+    });
   });
 }
 function formatBytes(bytes) {
