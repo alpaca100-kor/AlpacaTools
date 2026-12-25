@@ -13,7 +13,7 @@
 .ve-layout{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr);gap:22px;align-items:start}
 .ve-panel{border:1px solid var(--line);border-radius:14px;background:var(--paper);padding:18px;min-width:0}
 .ve-panel h2{font-size:17px;margin:0 0 14px}
-.ve-preview{background:#111;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;position:relative}
+.ve-preview{width:100%;max-width:100%;margin-inline:auto;background:#111;border-radius:10px;overflow:hidden;aspect-ratio:16/9;display:flex;align-items:center;justify-content:center;position:relative}
 #previewVideo,#previewCanvas{display:block;width:100%;height:100%;object-fit:contain;background:#111}
 #previewCanvas{position:absolute;inset:0;pointer-events:none}
 .ve-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;color:#ddd;text-align:center;padding:20px;pointer-events:none}
@@ -132,6 +132,7 @@ const $ = id => document.getElementById(id);
 const videoEl = $("previewVideo");
 const transitionVideoEl = $("transitionVideo");
 const canvas = $("previewCanvas");
+const previewStage = document.querySelector(".ve-preview");
 const ctx = canvas.getContext("2d");
 const transitionCanvas = document.createElement("canvas");
 const transitionCtx = transitionCanvas.getContext("2d");
@@ -146,6 +147,8 @@ bgAudio.preload = "auto";
 let videoItems = [];
 let imageItems = [];
 let audioUrl = "";
+let audioFile = null;
+let audioDuration = 0;
 let outputUrl = "";
 let previewUrls = [];
 let previewFrame = 0;
@@ -163,7 +166,9 @@ let videoAudioEnabled = true;
 let bgAudioNode = null;
 
 // 브라우저 메모리 보호를 위한 상한값
-const MAX_INPUT_BYTES = 1024 * 1024 * 1024; // 입력 파일 합계 1GB
+const MAX_INPUT_BYTES = 1024 * 1024 * 1024; // 미디어와 배경음악을 합산한 입력 파일 최대 1GB
+const MAX_AUDIO_BYTES = 256 * 1024 * 1024; // 배경음악 단일 파일 최대 256MB
+const MAX_AUDIO_DURATION_SECONDS = 4 * 60 * 60; // 배경음악 최대 4시간
 const MAX_RECORDED_BYTES = 512 * 1024 * 1024; // 녹화 중간 파일 최대 512MB
 const MAX_DECODED_IMAGE_BYTES = 512 * 1024 * 1024; // 디코딩 이미지 예상 메모리 최대 512MB
 const MAX_CANVAS_DIMENSION = 4096; // 브라우저 Canvas 호환성을 위한 한 변의 상한
@@ -1101,6 +1106,17 @@ function validateCanvasDimensions(width, height) {
   }
   return {width,height};
 }
+function updatePreviewStageSize(width = canvas.width || 16, height = canvas.height || 9) {
+  const ratio = width / height;
+  const panel = previewStage.parentElement;
+  const panelStyle = window.getComputedStyle(panel);
+  const availableWidth = Math.max(1,panel.clientWidth - parseFloat(panelStyle.paddingLeft) - parseFloat(panelStyle.paddingRight));
+  const maxHeight = Math.max(220,Math.min(window.innerHeight * 0.68,720));
+  const stageWidth = Math.max(1,Math.min(availableWidth,maxHeight * ratio));
+  previewStage.style.width = stageWidth + "px";
+  previewStage.style.maxWidth = "100%";
+  previewStage.style.aspectRatio = width + " / " + height;
+}
 function applyCanvasDimensions(width, height) {
   const size = validateCanvasDimensions(width,height);
   try {
@@ -1114,6 +1130,7 @@ function applyCanvasDimensions(width, height) {
   if (canvas.width !== size.width || canvas.height !== size.height || transitionCanvas.width !== size.width || transitionCanvas.height !== size.height || !ctx || !transitionCtx) {
     throw new Error("브라우저가 요청한 Canvas 해상도를 할당하지 못했습니다. 해상도를 낮춰주세요.");
   }
+  updatePreviewStageSize(size.width,size.height);
 }
 function setExporting(value) {
   exporting = value;
@@ -1150,15 +1167,17 @@ async function exportVideo() {
   if (supportError) { setStatus(supportError, "error"); return; }
   stopPreview();
   const snapshot = {mode:currentMode(),videos:videoItems.map(item=>({...item})),images:imageItems.map(item=>({...item})),slideSeconds:Number($("slideDuration").value)||3,
-    fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl};
+    fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl,audioFile,audioDuration};
   const selectedFiles = snapshot.mode === "videos" ? snapshot.videos.map(item => item.file) : snapshot.images.map(item => item.file);
-  const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  const mediaBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
+  const audioBytes = snapshot.audioFile ? snapshot.audioFile.size : 0;
+  const totalBytes = mediaBytes + audioBytes;
   if (!selectedFiles.length || selectedFiles.some(file => !file || !Number.isFinite(file.size))) {
     setStatus("선택한 미디어 파일을 확인할 수 없습니다. 파일을 다시 추가해주세요.", "error");
     return;
   }
   if (totalBytes > MAX_INPUT_BYTES) {
-    setStatus("선택한 파일의 총 용량이 1GB를 초과합니다. 브라우저 메모리 부족이나 변환 실패를 방지하기 위해 파일 수 또는 용량을 줄여주세요.", "error");
+    setStatus("동영상·이미지와 배경음악을 합산한 입력 용량이 1GB를 초과합니다. 파일 수 또는 용량을 줄여주세요.", "error");
     return;
   }
   exportCancelRequested = false;
@@ -1378,15 +1397,23 @@ audioInput.addEventListener("change",event=>{
     setStatus("지원하는 오디오 파일을 선택해주세요.","error");
     return;
   }
+  if (file.size > MAX_AUDIO_BYTES) {
+    audioInput.value = "";
+    setStatus("배경음악 파일은 256MB 이하만 사용할 수 있습니다.","error");
+    return;
+  }
   const nextUrl = URL.createObjectURL(file);
   audioInput.disabled = true;
   (async()=>{
     try {
-      await validateAudioFile(nextUrl,file.name);
+      const metadata = await validateAudioFile(nextUrl,file.name);
+      if (metadata.duration > MAX_AUDIO_DURATION_SECONDS) throw new Error("배경음악 길이는 최대 4시간까지 지원합니다.");
       if (previewBusy() || exporting) throw new Error("현재 작업 중에는 배경음악을 변경할 수 없습니다.");
       const previousUrl = audioUrl;
       bgAudio.pause();
       audioUrl = nextUrl;
+      audioFile = file;
+      audioDuration = metadata.duration;
       bgAudio.src = audioUrl;
       bgAudio.load();
       revokeUrl(previousUrl);
@@ -1408,6 +1435,7 @@ $("exportBtn").addEventListener("click",exportVideo);
 $("cancelExportBtn").addEventListener("click",cancelExport);
 $("audioVolume").addEventListener("input",()=>{$("audioVolumeValue").textContent=$("audioVolume").value+"%";bgAudio.volume=Number($("audioVolume").value)/100;});
 $("fitMode").addEventListener("change",()=>{if(previewRunning)setStatus("화면 맞춤 설정은 다음 미리보기부터 적용됩니다.");});
+window.addEventListener("resize",()=>updatePreviewStageSize());
 document.addEventListener("visibilitychange",()=>{
   if (!document.hidden) return;
   if (exporting) {
