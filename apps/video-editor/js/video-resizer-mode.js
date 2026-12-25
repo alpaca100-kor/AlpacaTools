@@ -152,6 +152,9 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     document.querySelectorAll(".ve-mode-button, #mobileSourceMode").forEach(control => {
       control.disabled = resizeBusy;
     });
+    [presetInput,widthInput,heightInput,ratioInput,fitInput,fpsInput,customFpsInput,qualityInput].forEach(control => {
+      control.disabled = resizeBusy;
+    });
   }
   function syncNavigation(mode) {
     document.querySelectorAll(".ve-mode-button").forEach(button => {
@@ -325,7 +328,8 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       resizeReady = false;
       progress.classList.add("ve-hidden");
       const message = error && error.message ? error.message : String(error);
-      setResizeStatus(message.includes("FFmpeg") || message.includes("worker") || message.includes("WASM")
+      const lowerMessage = message.toLowerCase();
+      setResizeStatus(lowerMessage.includes("ffmpeg") || lowerMessage.includes("worker") || lowerMessage.includes("wasm") || lowerMessage.includes("fetch") || lowerMessage.includes("import")
         ? "변환 엔진을 불러오지 못했습니다. 인터넷 연결과 CDN 접근을 확인해주세요. (" + message + ")"
         : "동영상 정보를 읽지 못했습니다. 파일 손상 여부와 지원 형식을 확인해주세요. (" + message + ")","error");
     } finally {
@@ -345,12 +349,13 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   });
   startButton.addEventListener("click",async() => {
     if (!resizeReady || !resizeEngine || !resizeFile || resizeBusy) return;
-    const dimensions = getOutputDimensions();
-    if (dimensions.width < 2 || dimensions.height < 2 || dimensions.width > 4096 || dimensions.height > 4096) {
+    const requestedWidth = Number(widthInput.value);
+    const requestedHeight = Number(heightInput.value);
+    if (!Number.isFinite(requestedWidth) || !Number.isFinite(requestedHeight) || requestedWidth < 2 || requestedHeight < 2 || requestedWidth > 4096 || requestedHeight > 4096) {
       setResizeStatus("출력 가로·세로 크기는 2~4096픽셀 범위에서 입력해주세요.","error");
       return;
     }
-    clearOutput();
+    const dimensions = getOutputDimensions();
     let outputFps = fpsInput.value;
     if (outputFps === "custom") {
       outputFps = Number(customFpsInput.value);
@@ -359,7 +364,9 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         return;
       }
     }
+    clearOutput();
     const taskId = resizeGeneration;
+    preview.pause();
     setBusy(true);
     progress.value = 0;
     progress.classList.remove("ve-hidden");
