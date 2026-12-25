@@ -14,16 +14,18 @@ Windows 프로그램을 제공하는 프로젝트이다.
 ## Data
 - apps.json은 앱 목록의 기준 데이터이다.
 - notice.json은 공지사항의 기준 데이터이다.
+- tips.json은 정보와 팁 글 목록의 기준 데이터이다.
 - 앱 식별자는 apps.json의 id를 사용한다.
 
 ## Tools
-- 앱 상세 페이지는 tools/{id}.html 형식을 사용한다.
-- 상세 페이지가 없는 경우 repoUrl을 사용한다.
+- 앱 상세 페이지는 `tools/{id}.html` 형식을 사용한다.
+- 상세 페이지가 없는 경우 `repoUrl`을 사용하며, `detail.js`는 `apps.json`의 `id`로 내부 링크를 생성하므로 새 앱 추가 시 `apps.json` 등록과 `tools/{id}.html` 생성을 함께 진행한다.
 
 ## UI
 - index.html은 한 페이지에 6개 앱을 표시한다.
 - tools.html은 한 페이지에 10개 앱을 표시한다.
 - notice.html은 한 페이지에 10개 공지를 표시한다.
+- tips.html은 한 페이지에 10개 글을 표시한다.
 
 ## Important
 파일을 수정하기 전에 관련 HTML, JSON, CSS 구조를 확인한다.
@@ -40,9 +42,16 @@ Windows 프로그램을 제공하는 프로젝트이다.
 - 수정 후 JSON 파싱, 필수 필드, 중복 ID, 날짜 형식 및 ID 오름차순을 검증한다.
 
 ## Tool Detail Pages
-- 새 상세 페이지는 먼저 `tools/page-template.html`과 비슷한 완성 페이지를 확인하고, 기존 디자인과 공통 스크립트 구조를 따른다.
-- 상세 페이지의 `APP_ID`는 반드시 해당 앱의 `apps.json` 항목에 있는 `id`와 정확히 일치시킨다.
-- 앱 이름, 버전, 플랫폼, 실행/다운로드 주소 및 관련 공지 등 데이터가 JSON에서 동적으로 제공되는 항목은 페이지에 임의로 중복 하드코딩하지 않는다.
+- 일반 루트 페이지용 템플릿은 루트 `page-template.html`이고, 앱 상세 페이지용 템플릿은 `tools/page-template.html`이다. 둘을 혼동하지 않는다.
+- 새 앱 상세 페이지는 `tools/page-template.html`을 복사해 `tools/{id}.html`로 만든다.
+- 공통 스타일과 렌더링 로직은 `tools/detail.css`와 `tools/detail.js`에서 관리한다. 개별 `{id}.html` 파일에 인라인 `<style>`이나 자체 `loadData`/`renderPage` 함수를 중복 복사하지 않고, `../style.css`, `./detail.css`, `./detail.js`를 불러온다.
+- 각 상세 페이지는 `<!--#include header-->`, `<main id="app-detail">`, `<!--#include footer-->`, 고유한 `<title>`·`<meta name="description">`, 그리고 `window.APP_ID`와 `window.APP_CONTENT`만 정의한다.
+- `window.APP_ID`는 반드시 해당 앱의 `apps.json` 항목에 있는 `id`와 정확히 일치시킨다.
+- 상단 버튼(`바로 열기 ↗` · `다운로드 ↗` · `GitHub ↗` · `소개 글 ↗`), 실행 환경, 관련 공지사항, 관련 도구(`apps.json` 전체 `id` 기준), 하단 CTA(`{app.name} 바로 사용하기`)는 `tools/detail.js`가 자동으로 생성한다. 개별 페이지에서 임의로 중복 하드코딩하지 않는다.
+- `window.APP_CONTENT`의 선택 필드:
+  - `introTitle`: 앱 소개 섹션의 `<h2>` 제목(기본값 `"앱 소개"`).
+  - `extraSections`: 커스텀 섹션 배열 `[{ title, html, placement }]`. `placement: "beforeEnvironment"`면 실행 환경 앞, 기본은 실행 환경 뒤(추가 안내 앞)에 배치된다.
+  - `features`·`usage` 항목은 기본 문자열이며 자동 이스케이프된다. `<strong>` 등 인라인 HTML 서식이 필요한 항목만 `{ html: "..." }` 형태로 작성한다.
 - 상세 페이지의 설명과 기능은 실제 앱의 코드 또는 공식 소개 자료를 확인해 작성하며, 지원하지 않는 기능이나 보안·개인정보 관련 동작을 추측해 단정하지 않는다.
 - 사용자가 특정 파일만 수정하도록 지정한 경우, 관련 없는 파일(특히 `apps.json`)은 함께 변경하지 않는다.
 
