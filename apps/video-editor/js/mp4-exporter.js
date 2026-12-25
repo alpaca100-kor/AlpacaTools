@@ -1,0 +1,68 @@
+export function createMp4Exporter({
+  checkExportCancelled,isCancelRequested,getActiveFFmpeg,setActiveFFmpeg,
+  progressEl,setStatus,revokeUrl,getOutputUrl,setOutputUrl,downloadLink,downloadArea
+}) {
+function withTimeout(promise, timeoutMs, message) {
+  let timer;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeoutMs); })
+  ]).finally(() => clearTimeout(timer));
+}
+async function convertToMp4(webmBlob) {
+  let ffmpeg = null;
+  let inputBuffer = null;
+  let inputData = null;
+  try {
+    const {FFmpeg} = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js");
+    const {toBlobURL} = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js");
+    checkExportCancelled();
+    ffmpeg = new FFmpeg();
+    setActiveFFmpeg(ffmpeg);
+    ffmpeg.on("progress",({progress:value})=>{
+      if (isCancelRequested()) return;
+      progressEl.value = Math.max(0,Math.min(100,value*100));
+      setStatus("MP4 인코딩 중: "+Math.floor(value*100)+"%");
+    });
+    const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
+    await withTimeout(ffmpeg.load({
+      coreURL:await toBlobURL(base+"/ffmpeg-core.js","text/javascript"),
+      wasmURL:await toBlobURL(base+"/ffmpeg-core.wasm","application/wasm"),
+      classWorkerURL:new URL("./ffmpeg-worker.js",window.location.href).href
+    }), 120000, "MP4 변환 엔진을 2분 안에 불러오지 못했습니다.");
+    checkExportCancelled();
+    inputBuffer = await withTimeout(webmBlob.arrayBuffer(), 120000, "녹화 파일을 메모리에 읽는 시간이 초과되었습니다.");
+    inputData = new Uint8Array(inputBuffer);
+    await withTimeout(ffmpeg.writeFile("input.webm",inputData), 120000, "녹화 파일을 변환 엔진에 전달하는 시간이 초과되었습니다.");
+    checkExportCancelled();
+    // FFmpeg 가상 파일 시스템에 기록한 뒤 JS 측 입력 버퍼 참조를 해제합니다.
+    inputData = null;
+    inputBuffer = null;
+    webmBlob = null;
+    await withTimeout(ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]), 30 * 60 * 1000, "MP4 인코딩 시간이 30분을 초과했습니다.");
+    checkExportCancelled();
+    const data = await withTimeout(ffmpeg.readFile("output.mp4"), 120000, "변환된 MP4 파일을 읽는 시간이 초과되었습니다.");
+    const mp4 = new Blob([data],{type:"video/mp4"});
+    if (!mp4.size) throw new Error("MP4 변환 결과가 비어 있습니다.");
+    revokeUrl(getOutputUrl());
+    const nextOutputUrl = URL.createObjectURL(mp4);
+    setOutputUrl(nextOutputUrl);
+    downloadLink.href = nextOutputUrl;
+    downloadLink.download = "alpaca-video.mp4";
+    downloadArea.style.display = "block";
+    progressEl.value = 100;
+    setStatus("MP4 제작이 완료되었습니다. 아래 링크에서 결과 영상을 저장하세요.","success");
+  } finally {
+    inputData = null;
+    inputBuffer = null;
+    webmBlob = null;
+    if (ffmpeg) {
+      for (const name of ["input.webm","output.mp4"]) { try { await ffmpeg.deleteFile(name); } catch (_) {} }
+      try { ffmpeg.terminate(); } catch (error) { console.warn("FFmpeg 종료 실패:", error); }
+      if (getActiveFFmpeg() === ffmpeg) setActiveFFmpeg(null);
+    }
+  }
+}
+
+  return {convertToMp4};
+}
