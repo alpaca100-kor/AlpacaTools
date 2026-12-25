@@ -176,6 +176,7 @@ let activePreviewVideoWait = null;
 let activeVideoLoadCancel = null;
 let activeTransitionVideoLoadCancel = null;
 let exportCancelRequested = false;
+let backgroundVisibilityCancel = false;
 
 function setStatus(message, type = "") {
   statusEl.textContent = String(message || "");
@@ -214,6 +215,7 @@ function updateButtons() {
   $("cancelExportBtn").classList.toggle("ve-hidden", !exporting);
   videoInput.disabled = listLocked;
   imageInput.disabled = listLocked;
+  audioInput.disabled = listLocked;
   $("sourceMode").disabled = listLocked;
   document.querySelectorAll(".ve-list .ve-item").forEach(row => {
     row.draggable = !listLocked;
@@ -254,9 +256,12 @@ function renderList(kind) {
         TRANSITION_DURATION_OPTIONS.map(value => '<option value="' + value + '"' + (duration === value ? " selected" : "") + '>' + value + '초</option>').join("") +
         '</select></div>'
       : "";
+    const thumbnail = kind === "videos"
+      ? '<video class="ve-thumb" src="' + item.url + '" muted playsinline preload="metadata" aria-label="동영상 첫 프레임 미리보기"></video>'
+      : '<img class="ve-thumb" src="' + item.url + '" alt="이미지 미리보기">';
     return '<div class="ve-item" draggable="true" data-kind="' + kind + '" data-index="' + index + '">' +
       '<span class="ve-grip" title="드래그하여 순서 변경">⠿</span>' +
-      '<img class="ve-thumb" src="' + item.url + '" alt="미리보기">' +
+      thumbnail +
       '<div class="ve-name-wrap"><div class="ve-name" title="' + escapeHtml(item.file.name) + '">' + escapeHtml(item.file.name) + '</div><div class="ve-meta">' + escapeHtml(detail) + '</div>' + transitionControls + '</div>' +
       '<div class="ve-actions"><button class="ve-btn" type="button" data-action="up" aria-label="위로" title="위로" ' + (index === 0 ? "disabled" : "") + '>↑</button>' +
       '<button class="ve-btn" type="button" data-action="down" aria-label="아래로" title="아래로" ' + (index === items.length - 1 ? "disabled" : "") + '>↓</button>' +
@@ -343,9 +348,73 @@ function loadImage(file) {
     image.src = url;
   });
 }
+const SUPPORTED_FILE_EXTENSIONS = {
+  videos: new Set(["mp4","m4v","mov","webm","ogv","ogg","avi","mkv","3gp","mpeg","mpg","ts","mts","m2ts"]),
+  images: new Set(["jpg","jpeg","png","gif","webp","bmp","avif","svg","tif","tiff"]),
+  audio: new Set(["mp3","m4a","aac","wav","ogg","oga","opus","flac","weba","wma"])
+};
+function fileExtension(file) {
+  const name = String(file && file.name || "");
+  const dot = name.lastIndexOf(".");
+  return dot >= 0 ? name.slice(dot + 1).toLowerCase() : "";
+}
+function hasExpectedFileType(file, kind) {
+  if (!file || !SUPPORTED_FILE_EXTENSIONS[kind]) return false;
+  const mime = String(file.type || "").toLowerCase().trim();
+  const prefix = kind === "videos" ? "video/" : kind === "images" ? "image/" : "audio/";
+  if (mime.startsWith(prefix)) return true;
+  // Some browsers / operating systems expose valid local files as an empty
+  // MIME type or application/octet-stream. Use the extension only as a fallback;
+  // actual decoding is still required before preview/export.
+  if (mime && mime !== "application/octet-stream") return false;
+  return SUPPORTED_FILE_EXTENSIONS[kind].has(fileExtension(file));
+}
+function validateAudioFile(url, fileName) {
+  return new Promise((resolve, reject) => {
+    const probe = new Audio();
+    let settled = false;
+    const cleanup = () => {
+      clearTimeout(timer);
+      probe.removeEventListener("canplay", onCanPlay);
+      probe.removeEventListener("loadedmetadata", onMetadata);
+      probe.removeEventListener("error", onError);
+      probe.pause();
+      probe.removeAttribute("src");
+      probe.load();
+    };
+    const finish = (callback, value) => {
+      if (settled) return;
+      settled = true;
+      cleanup();
+      callback(value);
+    };
+    const onMetadata = () => {
+      if (!Number.isFinite(probe.duration) || probe.duration <= 0) {
+        finish(reject, new Error(fileName + " 오디오 길이를 확인할 수 없습니다."));
+      }
+    };
+    const onCanPlay = () => {
+      if (!Number.isFinite(probe.duration) || probe.duration <= 0) {
+        finish(reject, new Error(fileName + " 오디오 길이를 확인할 수 없습니다."));
+        return;
+      }
+      finish(resolve, {duration:probe.duration});
+    };
+    const onError = () => finish(reject, new Error(fileName + " 오디오를 디코딩할 수 없습니다. 브라우저에서 지원하는 형식인지 확인해주세요."));
+    const timer = setTimeout(() => finish(reject, new Error(fileName + " 오디오를 30초 안에 읽지 못했습니다.")), 30000);
+    probe.preload = "auto";
+    probe.addEventListener("canplay", onCanPlay);
+    probe.addEventListener("loadedmetadata", onMetadata);
+    probe.addEventListener("error", onError);
+    probe.src = url;
+    probe.load();
+  });
+}
 function addFiles(kind, files) {
   if (previewBusy() || exporting || pendingImageImports > 0) return;
-  const valid = Array.from(files || []).filter(file => kind === "videos" ? file.type.startsWith("video/") : file.type.startsWith("image/"));
+  const selected = Array.from(files || []);
+  const valid = selected.filter(file => hasExpectedFileType(file,kind));
+  if (valid.length < selected.length) setStatus("지원하지 않는 확장자 또는 파일 형식은 제외했습니다. 실제 디코딩 가능 여부는 미리보기 또는 제작 준비 단계에서 확인합니다.","error");
   if (!valid.length) { setStatus("선택한 파일 형식을 확인해주세요.", "error"); return; }
   if (kind === "videos") {
     const additions = valid.map(file => ({file,url:URL.createObjectURL(file),duration:0,width:0,height:0,transitionEffect:"none",transitionDuration:1}));
@@ -1056,6 +1125,7 @@ async function waitForExport(durationMs) {
   checkExportCancelled();
 }
 async function exportVideo() {
+  if (document.hidden) { setStatus("브라우저 탭이 활성화된 상태에서 MP4 제작을 시작해주세요.","error"); return; }
   if (exporting || !ready() || previewBusy() || pendingImageImports > 0) return;
   const supportError = getSupportError();
   if (supportError) { setStatus(supportError, "error"); return; }
@@ -1187,7 +1257,8 @@ async function exportVideo() {
     setStatus("녹화 완료. MP4 파일로 변환하고 있습니다.");
     await convertToMp4(webm);
   } catch (error) {
-    if (exportCancelRequested || error.name === "AbortError") setStatus("작업을 중단했습니다. 임시 데이터와 미디어 트랙을 정리했습니다.");
+    if (backgroundVisibilityCancel) setStatus("브라우저 탭이 백그라운드로 이동하여 녹화가 중단되었습니다. 탭을 활성화한 상태에서 다시 제작해주세요.","error");
+    else if (exportCancelRequested || error.name === "AbortError") setStatus("작업을 중단했습니다. 임시 데이터와 미디어 트랙을 정리했습니다.");
     else { console.error(error); setStatus("처리하지 못했습니다: " + friendlyError(error), "error"); }
   } finally {
     cancelAnimationFrame(raf);
@@ -1205,6 +1276,7 @@ async function exportVideo() {
     activeFFmpeg = null;
     setExporting(false);
     exportCancelRequested = false;
+    backgroundVisibilityCancel = false;
   }
 }
 function friendlyError(error) {
@@ -1282,14 +1354,32 @@ imageInput.addEventListener("change",event=>{ addFiles("images",event.target.fil
 audioInput.addEventListener("change",event=>{
   const file = event.target.files && event.target.files[0];
   if (!file) return;
-  if (!file.type.startsWith("audio/")) { audioInput.value = ""; setStatus("오디오 파일을 선택해주세요.","error"); return; }
+  if (previewBusy() || exporting || pendingImageImports > 0 || !hasExpectedFileType(file,"audio")) {
+    audioInput.value = "";
+    setStatus("지원하는 오디오 파일을 선택해주세요.","error");
+    return;
+  }
   const nextUrl = URL.createObjectURL(file);
-  const previousUrl = audioUrl;
-  audioUrl = nextUrl;
-  bgAudio.src = audioUrl;
-  bgAudio.load();
-  revokeUrl(previousUrl);
-  setStatus("배경음악을 추가했습니다: "+file.name);
+  audioInput.disabled = true;
+  (async()=>{
+    try {
+      await validateAudioFile(nextUrl,file.name);
+      if (previewBusy() || exporting) throw new Error("현재 작업 중에는 배경음악을 변경할 수 없습니다.");
+      const previousUrl = audioUrl;
+      bgAudio.pause();
+      audioUrl = nextUrl;
+      bgAudio.src = audioUrl;
+      bgAudio.load();
+      revokeUrl(previousUrl);
+      setStatus("배경음악을 확인하고 추가했습니다: "+file.name);
+    } catch(error) {
+      revokeUrl(nextUrl);
+      setStatus(error && error.message ? error.message : "오디오 파일을 읽지 못했습니다.","error");
+    } finally {
+      audioInput.disabled = exporting || previewBusy() || pendingImageImports > 0;
+      audioInput.value = "";
+    }
+  })();
 });
 
 $("sourceMode").addEventListener("change",setModeUI);
@@ -1299,6 +1389,17 @@ $("exportBtn").addEventListener("click",exportVideo);
 $("cancelExportBtn").addEventListener("click",cancelExport);
 $("audioVolume").addEventListener("input",()=>{$("audioVolumeValue").textContent=$("audioVolume").value+"%";bgAudio.volume=Number($("audioVolume").value)/100;});
 $("fitMode").addEventListener("change",()=>{if(previewRunning)setStatus("화면 맞춤 설정은 다음 미리보기부터 적용됩니다.");});
+document.addEventListener("visibilitychange",()=>{
+  if (!document.hidden) return;
+  if (exporting) {
+    backgroundVisibilityCancel = true;
+    cancelExport();
+    setStatus("브라우저 탭이 백그라운드로 이동하여 MP4 제작을 중단했습니다. 인코딩 중 프레임 누락을 방지하려면 탭을 활성화한 상태로 작업해주세요.","error");
+  } else if (previewBusy()) {
+    stopPreview();
+    setStatus("브라우저 탭이 백그라운드로 이동하여 미리보기를 중지했습니다.","error");
+  }
+});
 window.addEventListener("beforeunload",()=>{
   stopPreview();
   stopMediaPlayback();
