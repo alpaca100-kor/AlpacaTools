@@ -91,9 +91,9 @@
   }
   function getRelatedApps(app,allApps){return allApps.filter(item=>item.id!==app.id&&item.category===app.category).slice(0,3);}
   function getFallbackHref(item){return item.repoUrl||item.url||item.downloadUrl||item.github||"../tools.html";}
-  function getToolPageIds(){return new Set(["ac","ae","aie-exe","aie-web","an","EdgeCM","retirement-age-calc"]);}
-  function getRelatedLink(item){
-    if(getToolPageIds().has(item.id))return{href:`./${encodeURIComponent(item.id)}.html`,internal:true};
+  function getToolPageIds(allApps){return new Set((allApps||[]).map(item=>item.id).filter(Boolean));}
+  function getRelatedLink(item,toolPageIds){
+    if(toolPageIds.has(item.id))return{href:`./${encodeURIComponent(item.id)}.html`,internal:true};
     return{href:getFallbackHref(item),internal:false};
   }
 
@@ -125,7 +125,8 @@
     const featuresHtml=(APP_CONTENT.features||[]).map(feature=>`<article class="feature-card"><h3>${escapeHtml(feature.title)}</h3><p>${escapeHtml(feature.description)}</p></article>`).join("");
     const usageHtml=(APP_CONTENT.usage||[]).map(step=>`<li>${escapeHtml(step)}</li>`).join("");
     const noticesHtml=notices.length?notices.map(notice=>`<a class="notice-item" href="${escapeHtml(notice.url)}" target="_blank" rel="noopener"><span class="notice-date">${escapeHtml(formatDate(notice.date))}</span><span class="notice-title">${escapeHtml(notice.title)}</span><span class="notice-arrow">↗</span></a>`).join(""):`<div class="notice-empty">아직 등록된 관련 공지사항이 없습니다.</div>`;
-    const relatedHtml=getRelatedApps(app,allApps).map(item=>{const link=getRelatedLink(item);return `<a class="related-card" href="${escapeHtml(link.href)}" ${link.internal?'target="_self"':'target="_blank" rel="noopener"'}><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(item.description||"")}</p></a>`;}).join("");
+    const toolPageIds=getToolPageIds(allApps);
+    const relatedHtml=getRelatedApps(app,allApps).map(item=>{const link=getRelatedLink(item,toolPageIds);return `<a class="related-card" href="${escapeHtml(link.href)}" ${link.internal?'target="_self"':'target="_blank" rel="noopener"'}><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(item.description||"")}</p></a>`;}).join("");
     const additionalHtml=APP_CONTENT.additional?`<section class="detail-section"><h2>추가 안내</h2><div class="detail-content">${APP_CONTENT.additional}</div></section>`:"";
 
     $("#app-detail").innerHTML=`
