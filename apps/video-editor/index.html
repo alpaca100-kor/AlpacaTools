@@ -768,6 +768,7 @@ async function playVideoSequence(items, settings, onState, options = {}) {
       checkCancelled();
       current.pause();
       [current,incoming] = [incoming,current];
+      setVideoAudioBlend(0,current,null);
       setState({current,incoming:null,index:index + 1,overlap:0,transitionStart:0});
     }
   } finally {
