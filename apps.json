@@ -93,11 +93,11 @@
     {
       "id": "ave",
       "name": "알파카 무비 메이커",
-      "description": "여러 동영상 이어붙이기, 크로스 디졸브 등 장면 전환 효과 및 이미지 슬라이드쇼 제작",
+      "description": "여러 동영상 이어붙이기 및 이미지 슬라이드쇼 제작, 장면별 개별 전환 효과 설정",
       "icon": "🎞️",
       "category": "work",
       "platform": "web",
-      "version": "0.3",
+      "version": "0.4",
       "updatedAt": "2026-12-25",
       "url": "https://alpaca100-kor.github.io/AlpacaTools/apps/video-editor/",
       "downloadUrl": null,
@@ -107,7 +107,8 @@
         "동영상 병합",
         "이미지 슬라이드쇼",
         "MP4",
-        "크로스 디졸브"
+        "크로스 디졸브",
+        "개별 장면 전환"
       ],
       "github": "https://github.com/alpaca100-kor/AlpacaTools"
     },
