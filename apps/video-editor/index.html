@@ -805,9 +805,9 @@ async function previewVideos() {
   stopPreview();
   const session = activeSession;
   try {
-    const metadata = await prepareVideoMetadata(videoItems);
-    if (session !== activeSession) return;
     await ensureAudioGraph();
+    if (session !== activeSession) return;
+    const metadata = await prepareVideoMetadata(videoItems);
     if (session !== activeSession) return;
     const dimensions = getCanvasDimensions("videos", videoItems);
     applyCanvasDimensions(dimensions.width,dimensions.height);
