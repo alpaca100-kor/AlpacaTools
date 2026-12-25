@@ -102,8 +102,8 @@
       <div class="ve-grid">
         <div class="ve-field">
           <label for="resolution">출력 해상도</label>
-          <select id="resolution"><option value="source">원본 비율 기준 (최대 1080p)</option><option value="1080" selected>Full HD (최대 1080p)</option><option value="720">HD (최대 720p)</option></select>
-          <p class="ve-note">첫 번째 파일의 가로·세로 방향을 기준으로 출력 방향을 결정합니다. 세로형 1080p는 1080×1920, 가로형 1080p는 1920×1080으로 제작합니다.</p>
+          <select id="resolution"><option value="source">원본 유지 (최대 1080p)</option><option value="1080" selected>Full HD (최대 1080p, 필요 시 확대)</option><option value="720">HD (최대 720p, 필요 시 확대)</option></select>
+          <p class="ve-note">첫 번째 파일의 방향과 화면 비율을 기준으로 출력 크기를 정합니다. 원본 유지는 저해상도 영상을 확대하지 않고, 1080p 초과 영상은 축소합니다. Full HD와 HD는 선택한 최대 크기에 맞춰 작은 영상도 확대합니다. 여러 파일을 합칠 때는 첫 번째 파일이 출력 기준이 됩니다.</p>
         </div>
         <div class="ve-field">
           <label for="fitMode">화면 맞춤</label>
@@ -702,11 +702,24 @@ function videoTransitionOpacity(index, currentTime, duration, itemCount, setting
 function ctxFor(targetCanvas) { return targetCanvas === canvas ? ctx : targetCanvas.getContext("2d"); }
 function chooseCanvasSize(width, height) {
   const mode = $("resolution").value;
-  // 1080p와 720p는 가로·세로 방향에 따라 최대 캔버스 크기를 각각 적용합니다.
-  // 세로형 1080p의 최대 크기는 1080×1920이며, 세로 길이를 1080으로 제한하지 않습니다.
-  const profile = mode === "720"
-    ? {landscapeWidth:1280, landscapeHeight:720, portraitWidth:720, portraitHeight:1280, maxPixels:1280 * 720}
-    : {landscapeWidth:1920, landscapeHeight:1080, portraitWidth:1080, portraitHeight:1920, maxPixels:1920 * 1080};
+  const profiles = {
+    source: {
+      landscapeWidth:1920, landscapeHeight:1080,
+      portraitWidth:1080, portraitHeight:1920,
+      maxPixels:1920 * 1080, allowUpscale:false
+    },
+    "1080": {
+      landscapeWidth:1920, landscapeHeight:1080,
+      portraitWidth:1080, portraitHeight:1920,
+      maxPixels:1920 * 1080, allowUpscale:true
+    },
+    "720": {
+      landscapeWidth:1280, landscapeHeight:720,
+      portraitWidth:720, portraitHeight:1280,
+      maxPixels:1280 * 720, allowUpscale:true
+    }
+  };
+  const profile = profiles[mode] || profiles.source;
   const sourceWidth = Number(width);
   const sourceHeight = Number(height);
   if (!Number.isFinite(sourceWidth) || !Number.isFinite(sourceHeight) || sourceWidth <= 0 || sourceHeight <= 0) {
@@ -715,15 +728,21 @@ function chooseCanvasSize(width, height) {
   const portrait = sourceHeight > sourceWidth;
   const maxWidth = portrait ? profile.portraitWidth : profile.landscapeWidth;
   const maxHeight = portrait ? profile.portraitHeight : profile.landscapeHeight;
-  // 원본 비율을 유지하면서 가로·세로 최대값과 총 픽셀 수를 모두 초과하지 않도록 축소합니다.
+
+  // 원본 유지 모드는 축소만 허용하고, HD/Full HD 모드는 목표 크기까지 확대할 수 있습니다.
   const scale = Math.min(
-    1,
+    profile.allowUpscale ? Number.POSITIVE_INFINITY : 1,
     maxWidth / sourceWidth,
     maxHeight / sourceHeight,
     Math.sqrt(profile.maxPixels / (sourceWidth * sourceHeight))
   );
-  const safeScale = Math.min(scale, MAX_CANVAS_DIMENSION / sourceWidth, MAX_CANVAS_DIMENSION / sourceHeight,
-    Math.sqrt(MAX_CANVAS_PIXELS / (sourceWidth * sourceHeight)));
+  // 브라우저 Canvas의 최대 한 변과 전체 픽셀 제한을 마지막으로 적용합니다.
+  const safeScale = Math.min(
+    scale,
+    MAX_CANVAS_DIMENSION / sourceWidth,
+    MAX_CANVAS_DIMENSION / sourceHeight,
+    Math.sqrt(MAX_CANVAS_PIXELS / (sourceWidth * sourceHeight))
+  );
   const outputWidth = Math.max(2, Math.floor(sourceWidth * safeScale / 2) * 2);
   const outputHeight = Math.max(2, Math.floor(sourceHeight * safeScale / 2) * 2);
   validateCanvasDimensions(outputWidth,outputHeight);
