@@ -10,6 +10,15 @@
   function escapeHtml(value){
     return String(value??"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/\"/g,"&quot;").replace(/'/g,"&#039;");
   }
+  /* features/usage 항목은 기본적으로 텍스트로 이스케이프합니다.
+   * <strong> 같은 서식이 필요한 항목만 {html:"..."} 형식으로 HTML을 그대로 넣을 수 있습니다. */
+  function inlineHtml(value){
+    if(value&&typeof value==="object"&&typeof value.html==="string")return value.html;
+    return escapeHtml(value);
+  }
+  function renderExtraSection(section){
+    return `<section class="detail-section"><h2>${escapeHtml(section.title||"")}</h2><div class="detail-content">${section.html||""}</div></section>`;
+  }
   function formatDate(value){return value?String(value).replace(/-/g,"."):"-";}
   function categoryName(category){return ({work:"업무",life:"생활",dev:"개발자"})[category]||category||"-";}
   function platformName(platform){return ({web:"Web",windows:"Windows"})[platform]||platform||"-";}
@@ -50,9 +59,13 @@
     const primaryButton=primary?`<a class="app-button primary" href="${escapeHtml(primary.url)}" target="_blank" rel="noopener">${escapeHtml(primary.text)}</a>`:"";
     const githubButton=app.github?`<a class="app-button" href="${escapeHtml(app.github)}" target="_blank" rel="noopener">GitHub ↗</a>`:"";
     const secondaryDownloadButton=app.downloadUrl&&app.platform!=="windows"?`<a class="app-button" href="${escapeHtml(app.downloadUrl)}" target="_blank" rel="noopener">다운로드 ↗</a>`:"";
+    const introTitle=APP_CONTENT.introTitle||"앱 소개";
     const intro=APP_CONTENT.intro||"";
-    const featuresHtml=(APP_CONTENT.features||[]).map(feature=>`<article class="feature-card"><h3>${escapeHtml(feature.title)}</h3><p>${escapeHtml(feature.description)}</p></article>`).join("");
-    const usageHtml=(APP_CONTENT.usage||[]).map(step=>`<li>${escapeHtml(step)}</li>`).join("");
+    const featuresHtml=(APP_CONTENT.features||[]).map(feature=>`<article class="feature-card"><h3>${inlineHtml(feature.title)}</h3><p>${inlineHtml(feature.description)}</p></article>`).join("");
+    const usageHtml=(APP_CONTENT.usage||[]).map(step=>`<li>${inlineHtml(step)}</li>`).join("");
+    const extraSections=Array.isArray(APP_CONTENT.extraSections)?APP_CONTENT.extraSections:[];
+    const extraBeforeEnvironment=extraSections.filter(section=>section&&section.placement==="beforeEnvironment").map(renderExtraSection).join("");
+    const extraAfterEnvironment=extraSections.filter(section=>!(section&&section.placement==="beforeEnvironment")).map(renderExtraSection).join("");
     const noticesHtml=notices.length?notices.map(notice=>`<a class="notice-item" href="${escapeHtml(notice.url)}" target="_blank" rel="noopener"><span class="notice-date">${escapeHtml(formatDate(notice.date))}</span><span class="notice-title">${escapeHtml(notice.title)}</span><span class="notice-arrow">↗</span></a>`).join(""):`<div class="notice-empty">아직 등록된 관련 공지사항이 없습니다.</div>`;
     const toolPageIds=getToolPageIds(allApps);
     const relatedHtml=getRelatedApps(app,allApps).map(item=>{const link=getRelatedLink(item,toolPageIds);return `<a class="related-card" href="${escapeHtml(link.href)}" ${link.internal?'target="_self"':'target="_blank" rel="noopener"'}><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(item.description||"")}</p></a>`;}).join("");
@@ -70,10 +83,12 @@
           </div>
         </section>
         <div class="app-actions">${primaryButton}${githubButton}${secondaryDownloadButton}${app.repoUrl?`<a class="app-button" href="${escapeHtml(app.repoUrl)}" target="_blank" rel="noopener">소개 글 ↗</a>`:""}</div>
-        <section class="detail-section"><h2>앱 소개</h2><div class="detail-content">${intro}</div></section>
+        <section class="detail-section"><h2>${escapeHtml(introTitle)}</h2><div class="detail-content">${intro}</div></section>
         <section class="detail-section"><h2>주요 기능</h2><div class="feature-grid">${featuresHtml}</div></section>
         <section class="detail-section"><h2>사용 방법</h2><ol class="steps">${usageHtml}</ol></section>
+        ${extraBeforeEnvironment}
         <section class="detail-section"><h2>실행 환경</h2><div class="environment"><div class="environment-item"><span class="environment-label">플랫폼</span><span class="environment-value">${escapeHtml(platformName(app.platform))}</span></div><div class="environment-item"><span class="environment-label">버전</span><span class="environment-value">v${escapeHtml(app.version||"-")}</span></div><div class="environment-item"><span class="environment-label">최근 업데이트</span><span class="environment-value">${escapeHtml(formatDate(app.updatedAt))}</span></div></div></section>
+        ${extraAfterEnvironment}
         ${additionalHtml}
         <section class="detail-section"><h2>관련 공지사항</h2><div class="notice-list">${noticesHtml}</div></section>
         <section class="detail-section"><h2>관련 도구</h2><div class="related-grid">${relatedHtml||'<div class="detail-content"><p>같은 카테고리의 관련 도구가 없습니다.</p></div>'}</div></section>

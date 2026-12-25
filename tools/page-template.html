@@ -18,6 +18,12 @@
    * 공통 스타일과 렌더링 로직은 detail.css / detail.js에서 관리합니다.
    * 앱 이름, 아이콘, 버전, 플랫폼, GitHub, 실행/다운로드 주소 및
    * 관련 공지사항은 apps.json/notice.json에서 자동으로 가져옵니다.
+   *
+   * 선택 사항(기본 템플릿은 그대로 두면 됩니다):
+   * - introTitle: 앱 소개 섹션 제목 변경 (기본값 "앱 소개")
+   * - extraSections: [{title, html, placement}] 사용자 정의 섹션.
+   *   placement가 "beforeEnvironment"이면 실행 환경 앞, 아니면 실행 환경 뒤(추가 안내 앞)에 표시됩니다.
+   * - features/usage 항목에 <strong> 같은 서식이 필요하면 문자열 대신 {html:"..."} 형식으로 작성합니다.
    */
   window.APP_ID = "YOUR_APP_ID";
 

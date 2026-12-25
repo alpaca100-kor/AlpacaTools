@@ -6,49 +6,36 @@
   <meta name="description" content="알파카 파일 탐색기 - macOS Finder 스타일의 Windows 파일 탐색기">
   <title>알파카 파일 탐색기 | ALPACA TOOLS</title>
   <link rel="stylesheet" href="../style.css">
-
-  <style>
-    :root{--line:#ddd;--muted:#6b6b68;--ink:#20201e;--paper:#fff;--surface:#fafafa;--accent:#555}
-    .breadcrumb{padding-top:28px;font-size:13px;color:var(--muted)}.breadcrumb a{color:inherit}.breadcrumb a:hover{color:var(--ink)}.breadcrumb-separator{margin:0 7px;color:#B7B8B5}
-    .app-hero{display:flex;align-items:center;gap:24px;padding:30px 0 28px}.app-icon{width:88px;height:88px;flex:0 0 88px;object-fit:contain;border:1px solid var(--line);border-radius:20px;background:var(--surface)}.app-hero-content{min-width:0}.app-hero h1{margin:0 0 8px;font-size:clamp(30px,4.2vw,44px);font-weight:800;letter-spacing:-.025em;line-height:1.2}.app-description{margin:0 0 13px;max-width:700px;color:var(--muted);font-size:16px}.app-meta{display:flex;flex-wrap:wrap;gap:5px 12px;color:var(--muted);font-size:13px}.app-meta-item+.app-meta-item:before{content:"·";margin-right:12px;color:#B7B8B5}
-    .app-actions{display:flex;flex-wrap:wrap;gap:9px;padding:0 0 46px}.app-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:40px;padding:9px 16px;border:1px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink);font-size:13.5px;font-weight:700}.app-button.primary{background:var(--ink);color:var(--paper);border-color:var(--ink)}
-    .detail-section{border-top:1px solid var(--line);padding:48px 0}.detail-section h2{margin:0 0 15px;font-size:21px;font-weight:800}.detail-content{max-width:720px;color:var(--muted);font-size:14.5px}.detail-content p{margin:0 0 12px}.feature-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:20px}.feature-card{padding:18px;border:1px solid var(--line);border-radius:12px;background:var(--surface)}.feature-card h3{margin:0 0 7px;font-size:15px}.feature-card p{margin:0;color:var(--muted);font-size:13.5px}
-    .steps{max-width:720px;margin:20px 0 0;padding:0;list-style:none;counter-reset:step}.steps li{position:relative;min-height:26px;padding:1px 0 16px 40px;color:var(--muted);font-size:14px}.steps li:before{content:counter(step);counter-increment:step;position:absolute;left:0;top:0;width:26px;height:26px;display:flex;align-items:center;justify-content:center;border-radius:50%;background:var(--ink);color:var(--paper);font-size:12px;font-weight:800}
-    .environment{max-width:720px;margin-top:18px;border-top:1px solid var(--line)}.environment-item{display:flex;justify-content:space-between;gap:20px;padding:13px 4px;border-bottom:1px solid var(--line);font-size:14px}.environment-label{color:var(--muted)}.environment-value{text-align:right;font-weight:700}
-    .notice-list{max-width:820px;margin-top:18px;border-top:1px solid var(--line)}.notice-item{display:grid;grid-template-columns:92px minmax(0,1fr) 18px;align-items:center;gap:14px;padding:14px 4px;border-bottom:1px solid var(--line);font-size:14px}.notice-date{color:var(--muted);font-size:12.5px}.notice-title{min-width:0;font-weight:700}.notice-arrow{color:var(--muted);text-align:right}
-    .related-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:20px}.related-card{display:block;padding:17px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink)}.related-card h3{margin:0 0 6px;font-size:14.5px}.related-card p{margin:0;color:var(--muted);font-size:12.5px}.bottom-cta{border-top:1px solid var(--line);padding:48px 0 56px;text-align:center}.back-link{display:inline-flex;gap:5px;margin:0 0 54px;color:var(--muted);font-size:13.5px;font-weight:700}.loading,.error-message{padding:80px 0;text-align:center;color:var(--muted);font-size:14px}
-    @media(max-width:700px){.app-hero{align-items:flex-start;gap:17px}.app-icon{width:70px;height:70px;flex-basis:70px;border-radius:16px}.feature-grid,.related-grid{grid-template-columns:1fr}}@media(max-width:500px){.app-hero{display:block;padding-top:22px}.app-icon{margin-bottom:15px}.app-description{font-size:14.5px}.app-actions .app-button{flex:1}.notice-item{grid-template-columns:72px minmax(0,1fr) 14px;gap:9px}}
-  </style>
+  <link rel="stylesheet" href="./detail.css">
 </head>
 <body>
 <!--#include header-->
 <main id="app-detail"><div class="wrap"><div class="loading">앱 정보를 불러오는 중입니다.</div></div></main>
 <!--#include footer-->
 <script>
-const APP_ID = "ae";
-const APP_CONTENT = {
-  intro: `<p>알파카 파일 탐색기는 Windows에서 파일과 폴더를 편리하게 탐색하고 관리할 수 있도록 만든 파일 탐색기 프로그램입니다.</p><p>macOS Finder에서 영감을 받은 인터페이스를 바탕으로 자주 사용하는 파일과 폴더를 보다 직관적으로 확인하고 관리할 수 있도록 구성하였습니다.</p><p>Windows 기본 파일 탐색기와 함께 사용하면서 보다 깔끔한 화면 구성과 다른 탐색 경험을 원하는 경우 활용할 수 있습니다.</p>`,
-  additional: `<p>알파카 파일 탐색기의 배포 파일과 소스코드는 GitHub 저장소에서 확인할 수 있습니다.</p>`
-};
-const $ = (selector) => document.querySelector(selector);
-function escapeHtml(value){return String(value ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#039;");}
-function formatDate(value){return value ? String(value).replace(/-/g,".") : "-";}
-function categoryName(value){return ({work:"업무",life:"생활",dev:"개발자"}[value] || value || "-");}
-function platformName(value){return ({web:"Web",windows:"Windows"}[value] || value || "-");}
-async function loadJson(path){const response=await fetch(path);if(!response.ok)throw new Error(`${path} 불러오기 실패`);return response.json();}
-function getPrimaryAction(app){if(app.platform==="web"&&app.url)return `<a class="app-button primary" href="${escapeHtml(app.url)}" target="_blank" rel="noopener">바로 열기 ↗</a>`;if(app.platform==="windows"&&app.downloadUrl)return `<a class="app-button primary" href="${escapeHtml(app.downloadUrl)}" target="_blank" rel="noopener">다운로드 ↗</a>`;return "";}
-function getRelatedApps(app,apps){return apps.filter(item=>item.id!==app.id).filter(item=>item.category===app.category).slice(0,3);}
-function renderPage(app,apps,notices){
-  const primaryAction=getPrimaryAction(app);
-  const github=app.github?`<a class="app-button" href="${escapeHtml(app.github)}" target="_blank" rel="noopener">GitHub ↗</a>`:"";
-  const introLink=app.repoUrl?`<a class="app-button" href="${escapeHtml(app.repoUrl)}" target="_blank" rel="noopener">소개 글 ↗</a>`:"";
-  const relatedNotices=notices.filter(notice=>notice.appId===app.id).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
-  const noticesHtml=relatedNotices.length?relatedNotices.map(notice=>`<a class="notice-item" href="${escapeHtml(notice.url)}" target="_blank" rel="noopener"><span class="notice-date">${formatDate(notice.date)}</span><span class="notice-title">${escapeHtml(notice.title)}</span><span class="notice-arrow">↗</span></a>`).join(""): `<div class="notice-item"><span class="notice-title">등록된 관련 공지사항이 없습니다.</span></div>`;
-  const relatedApps=getRelatedApps(app,apps);
-  const relatedHtml=relatedApps.length?relatedApps.map(item=>`<a class="related-card" href="./${encodeURIComponent(item.id)}.html"><h3>${escapeHtml(item.name)}</h3><p>${escapeHtml(item.description)}</p></a>`).join(""):`<div class="detail-content"><p>같은 카테고리의 관련 도구가 없습니다.</p></div>`;
-  $("#app-detail").innerHTML=`<div class="wrap"><div class="breadcrumb"><a href="../tools.html">도구</a><span class="breadcrumb-separator">/</span><span>${escapeHtml(app.name)}</span></div><section class="app-hero"><img class="app-icon" src="../${escapeHtml(app.icon||"")}" alt="${escapeHtml(app.name)} 아이콘" onerror="this.style.display='none';"><div class="app-hero-content"><h1>${escapeHtml(app.name)}</h1><p class="app-description">${escapeHtml(app.description)}</p><div class="app-meta"><span class="app-meta-item">${categoryName(app.category)}</span><span class="app-meta-item">${platformName(app.platform)}</span><span class="app-meta-item">v${escapeHtml(app.version)}</span><span class="app-meta-item">${formatDate(app.updatedAt)} 업데이트</span></div></div></section><div class="app-actions">${primaryAction}${github}${introLink}</div><section class="detail-section"><h2>앱 소개</h2><div class="detail-content">${APP_CONTENT.intro}</div></section><section class="detail-section"><h2>주요 기능</h2><div class="feature-grid"><article class="feature-card"><h3>Finder 스타일 인터페이스</h3><p>macOS Finder에서 영감을 받은 화면 구성을 적용하여 깔끔한 파일 탐색 환경을 제공합니다.</p></article><article class="feature-card"><h3>파일·폴더 탐색</h3><p>Windows에 저장된 파일과 폴더를 탐색하고 원하는 위치로 이동할 수 있습니다.</p></article><article class="feature-card"><h3>간편한 파일 관리</h3><p>파일과 폴더를 한 화면에서 확인하고 관리할 수 있습니다.</p></article><article class="feature-card"><h3>Windows용 데스크톱 앱</h3><p>Windows 환경에서 실행할 수 있는 데스크톱 프로그램입니다.</p></article></div></section><section class="detail-section"><h2>사용 방법</h2><ol class="steps"><li>알파카 파일 탐색기를 Windows에서 실행합니다.</li><li>탐색 화면에서 원하는 드라이브 또는 폴더로 이동합니다.</li><li>필요한 파일이나 폴더를 선택하여 탐색 및 관리 작업을 진행합니다.</li><li>파일 관리 작업이 끝나면 프로그램을 종료합니다.</li></ol></section><section class="detail-section"><h2>실행 환경</h2><div class="environment"><div class="environment-item"><span class="environment-label">플랫폼</span><span class="environment-value">${platformName(app.platform)}</span></div><div class="environment-item"><span class="environment-label">버전</span><span class="environment-value">v${escapeHtml(app.version)}</span></div><div class="environment-item"><span class="environment-label">최근 업데이트</span><span class="environment-value">${formatDate(app.updatedAt)}</span></div><div class="environment-item"><span class="environment-label">배포 형태</span><span class="environment-value">Windows EXE</span></div></div></section><section class="detail-section"><h2>추가 안내</h2><div class="detail-content">${APP_CONTENT.additional}</div></section><section class="detail-section"><h2>관련 공지사항</h2><div class="notice-list">${noticesHtml}</div></section><section class="detail-section"><h2>관련 도구</h2><div class="related-grid">${relatedHtml}</div></section><div class="bottom-cta"><h2>${escapeHtml(app.name)}를 사용해 보세요.</h2><div class="app-actions">${primaryAction}</div></div><a class="back-link" href="../tools.html">← 도구 목록으로 돌아가기</a></div>`;
-}
-Promise.all([loadJson("../apps.json"),loadJson("../notice.json")]).then(([appsData,noticesData])=>{const apps=Array.isArray(appsData)?appsData:(appsData.apps||[]);const notices=Array.isArray(noticesData)?noticesData:(noticesData.notices||[]);const app=apps.find(item=>item.id===APP_ID);if(!app)throw new Error(`apps.json에서 "${APP_ID}" 앱을 찾을 수 없습니다.`);renderPage(app,apps,notices);}).catch(error=>{$("#app-detail").innerHTML=`<div class="wrap"><div class="error-message">앱 정보를 불러오지 못했습니다.<small>${escapeHtml(error.message)}</small></div></div>`;console.error(error);});
+  /* ALPACA TOOLS 앱 상세페이지 - 공통 템플릿(detail.css / detail.js) 사용
+   * 앱 이름, 아이콘, 버전, 플랫폼, GitHub, 실행/다운로드 주소 및
+   * 관련 공지사항은 apps.json/notice.json에서 자동으로 가져옵니다.
+   */
+  window.APP_ID = "ae";
+
+  window.APP_CONTENT = {
+    intro: `<p>알파카 파일 탐색기는 Windows에서 파일과 폴더를 편리하게 탐색하고 관리할 수 있도록 만든 파일 탐색기 프로그램입니다.</p><p>macOS Finder에서 영감을 받은 인터페이스를 바탕으로 자주 사용하는 파일과 폴더를 보다 직관적으로 확인하고 관리할 수 있도록 구성하였습니다.</p><p>Windows 기본 파일 탐색기와 함께 사용하면서 보다 깔끔한 화면 구성과 다른 탐색 경험을 원하는 경우 활용할 수 있습니다.</p>`,
+    features: [
+      {title:"Finder 스타일 인터페이스",description:"macOS Finder에서 영감을 받은 화면 구성을 적용하여 깔끔한 파일 탐색 환경을 제공합니다."},
+      {title:"파일·폴더 탐색",description:"Windows에 저장된 파일과 폴더를 탐색하고 원하는 위치로 이동할 수 있습니다."},
+      {title:"간편한 파일 관리",description:"파일과 폴더를 한 화면에서 확인하고 관리할 수 있습니다."},
+      {title:"Windows용 데스크톱 앱",description:"Windows 환경에서 실행할 수 있는 데스크톱 프로그램입니다."}
+    ],
+    usage: [
+      "알파카 파일 탐색기를 Windows에서 실행합니다.",
+      "탐색 화면에서 원하는 드라이브 또는 폴더로 이동합니다.",
+      "필요한 파일이나 폴더를 선택하여 탐색 및 관리 작업을 진행합니다.",
+      "파일 관리 작업이 끝나면 프로그램을 종료합니다."
+    ],
+    additional: `<p>알파카 파일 탐색기의 배포 파일과 소스코드는 GitHub 저장소에서 확인할 수 있습니다.</p>`
+  };
 </script>
+<script src="./detail.js"></script>
 </body>
 </html>
