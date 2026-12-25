@@ -502,14 +502,14 @@ function drawTransitionMedia(source, targetCanvas, fitMode, settings, opacity) {
   targetContext.restore();
 }
 function imageTransitionOpacity(index, localTime, itemCount, itemDuration, settings) {
-  if (!settings || !settings.duration || itemCount < 2) return 0;
+  if (!settings || settings.effect === "cross-dissolve" || !settings.duration || itemCount < 2) return 0;
   const half = Math.min(settings.duration / 2, itemDuration / 2);
   if (index > 0 && localTime < half) return 1 - localTime / half;
   if (index < itemCount - 1 && localTime > itemDuration - half) return (localTime - (itemDuration - half)) / half;
   return 0;
 }
 function videoTransitionOpacity(index, currentTime, duration, itemCount, settings) {
-  if (!settings || !settings.duration || itemCount < 2) return 0;
+  if (!settings || settings.effect === "cross-dissolve" || !settings.duration || itemCount < 2) return 0;
   const half = Math.min(settings.duration / 2, duration / 2);
   if (index > 0 && currentTime < half) return 1 - currentTime / half;
   if (index < itemCount - 1 && currentTime > duration - half) return (currentTime - (duration - half)) / half;
@@ -639,7 +639,8 @@ function waitForVideoEnd(item, timeoutMs, element = videoEl, shouldCancel = () =
     element.addEventListener("ended", onEnded);
     element.addEventListener("error", onError);
     element.addEventListener("abort", onAbort);
-    pollCancel();
+    if (element.ended) finish(resolve);
+    else pollCancel();
   });
   return {promise, cancel:() => cancelWait && cancelWait()};
 }
@@ -735,7 +736,7 @@ async function playVideoSequence(items, settings, onState, options = {}) {
         if (loaded.error) throw loaded.error;
         incoming.currentTime = 0;
         await incoming.play();
-        const transitionStart = current.currentTime;
+        const transitionStart = targetTime;
         setState({current,incoming,index,overlap,transitionStart});
         await waitForCurrentEnd(item);
       } else {
@@ -787,6 +788,8 @@ async function previewVideos() {
   const session = activeSession;
   try {
     const metadata = await prepareVideoMetadata(videoItems);
+    if (session !== activeSession) return;
+    await ensureAudioGraph();
     if (session !== activeSession) return;
     const dimensions = getCanvasDimensions("videos", videoItems);
     applyCanvasDimensions(dimensions.width,dimensions.height);
@@ -1117,7 +1120,9 @@ function updateTransitionUI() {
   $("transitionDurationField").classList.toggle("ve-hidden", effect === "none");
   $("transitionNote").textContent = effect === "cross-dissolve"
     ? "두 장면이 동시에 재생되며 자연스럽게 섞입니다. 겹치는 시간만큼 전체 영상 길이가 짧아지고, 짧은 장면에서는 각 장면 길이의 절반까지 자동 제한됩니다."
-    : "검은색·흰색 페이드는 장면 사이에 지정한 색상을 거쳐 전환되며 원본 길이를 유지합니다.";
+    : effect === "none"
+      ? "장면이 바뀌는 지점에서 별도 전환 효과 없이 즉시 다음 장면으로 넘어갑니다."
+      : "검은색·흰색 페이드는 장면 사이에 지정한 색상을 거쳐 전환되며 원본 길이를 유지합니다.";
 }
 $("sourceMode").addEventListener("change",setModeUI);
 $("transitionEffect").addEventListener("change",updateTransitionUI);
