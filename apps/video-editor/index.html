@@ -286,6 +286,7 @@ function renderList(kind) {
       } else if (select.dataset.transition === "duration") {
         item.transitionDuration = Number(select.value) || 1;
       }
+      if (previewRunning) stopPreview();
       setStatus((index + 1) + "번 장면과 " + (index + 2) + "번 장면 사이의 전환 설정을 변경했습니다.");
     }));
   });
@@ -469,11 +470,19 @@ function crossfadeDurationForPair(firstDuration, secondDuration, settings) {
 function imageCrossfadeDuration(items, index, itemDuration) {
   return crossfadeDurationForPair(itemDuration,itemDuration,transitionSettingsFor(items,index));
 }
+function buildImageTimeline(items,itemDuration) {
+  const starts = [0];
+  const overlaps = [];
+  if (!Array.isArray(items) || !items.length) return {starts,overlaps,total:0};
+  for (let i = 0; i < items.length - 1; i++) {
+    const overlap = imageCrossfadeDuration(items,i,itemDuration);
+    overlaps.push(overlap);
+    starts.push(starts[i] + itemDuration - overlap);
+  }
+  return {starts,overlaps,total:Math.max(0,starts[starts.length - 1] + itemDuration)};
+}
 function imageTimelineDuration(items,itemDuration) {
-  if (!Array.isArray(items) || !items.length) return 0;
-  let total = items.length * itemDuration;
-  for (let i = 0; i < items.length - 1; i++) total -= imageCrossfadeDuration(items,i,itemDuration);
-  return Math.max(0,total);
+  return buildImageTimeline(items,itemDuration).total;
 }
 function videoTimelineDuration(items) {
   if (!Array.isArray(items) || !items.length) return 0;
@@ -517,19 +526,19 @@ function videoTransitionAppearance(index,currentTime,duration,items) {
   }
   return {opacity:0,color:"#000"};
 }
-function drawImageSequenceFrame(items,elapsed,itemDuration,fitMode,targetCanvas = canvas) {
-  const starts = [0];
-  const overlaps = [];
-  for (let i = 0; i < items.length - 1; i++) {
-    const overlap = imageCrossfadeDuration(items,i,itemDuration);
-    overlaps.push(overlap);
-    starts.push(starts[i] + itemDuration - overlap);
+function drawImageSequenceFrame(items,elapsed,itemDuration,fitMode,targetCanvas = canvas,timeline = null) {
+  if (!Array.isArray(items) || !items.length) return;
+  const layout = timeline || buildImageTimeline(items,itemDuration);
+  let low = 0, high = layout.starts.length - 1;
+  while (low < high) {
+    const mid = Math.ceil((low + high) / 2);
+    if (elapsed >= layout.starts[mid]) low = mid;
+    else high = mid - 1;
   }
-  let index = 0;
-  while (index < starts.length - 1 && elapsed >= starts[index + 1]) index++;
-  const localTime = Math.max(0,elapsed - starts[index]);
-  if (index > 0 && overlaps[index - 1] > 0 && localTime < overlaps[index - 1]) {
-    const progress = Math.max(0,Math.min(1,localTime / overlaps[index - 1]));
+  const index = low;
+  const localTime = Math.max(0,elapsed - layout.starts[index]);
+  if (index > 0 && layout.overlaps[index - 1] > 0 && localTime < layout.overlaps[index - 1]) {
+    const progress = Math.max(0,Math.min(1,localTime / layout.overlaps[index - 1]));
     drawCrossfadeMedia(items[index - 1].image,items[index].image,targetCanvas,fitMode,progress);
     return;
   }
@@ -845,7 +854,8 @@ function previewImages() {
   videoEl.classList.add("ve-hidden"); canvas.classList.remove("ve-hidden");
   $("placeholder").classList.add("ve-hidden");
   const seconds = Number($("slideDuration").value) || 3;
-  const total = imageTimelineDuration(imageItems,seconds);
+  const timeline = buildImageTimeline(imageItems,seconds);
+  const total = timeline.total;
   const start = performance.now();
   if (audioUrl) {
     bgAudio.currentTime = 0;
@@ -856,7 +866,7 @@ function previewImages() {
   const render = () => {
     if (session !== activeSession) return;
     const elapsed = (performance.now() - start) / 1000;
-    drawImageSequenceFrame(imageItems,elapsed,seconds,$("fitMode").value);
+    drawImageSequenceFrame(imageItems,elapsed,seconds,$("fitMode").value,canvas,timeline);
     if (elapsed >= total) { stopPreview(); setStatus("슬라이드쇼 미리보기가 끝났습니다.", "success"); return; }
     previewFrame = requestAnimationFrame(render);
   };
@@ -1007,9 +1017,8 @@ async function exportVideo() {
     const dims = getCanvasDimensions(snapshot.mode, snapshot.mode === "videos" ? snapshot.videos : snapshot.images);
     applyCanvasDimensions(dims.width,dims.height);
     setStatus("출력 화면 준비 완료: " + dims.width + "×" + dims.height + (dims.portrait ? " (세로형)" : " (가로형)") + ". 미디어를 처리하고 있습니다.");
-    const totalDuration = snapshot.mode === "images"
-      ? imageTimelineDuration(snapshot.images,snapshot.slideSeconds)
-      : videoTimelineDuration(snapshot.videos);
+    const imageTimeline = snapshot.mode === "images" ? buildImageTimeline(snapshot.images,snapshot.slideSeconds) : null;
+    const totalDuration = snapshot.mode === "images" ? imageTimeline.total : videoTimelineDuration(snapshot.videos);
     if (!Number.isFinite(totalDuration) || totalDuration <= 0) throw new Error("영상 길이를 확인할 수 없습니다.");
     const estimatedRecordingBytes = totalDuration * RECORDING_BITRATE / 8;
     if (estimatedRecordingBytes > MAX_RECORDED_BYTES) {
@@ -1047,7 +1056,7 @@ async function exportVideo() {
     let startedAt = 0;
     const drawImages = () => {
       const elapsed = (performance.now()-startedAt)/1000;
-      drawImageSequenceFrame(snapshot.images,elapsed,snapshot.slideSeconds,snapshot.fit,canvas);
+      drawImageSequenceFrame(snapshot.images,elapsed,snapshot.slideSeconds,snapshot.fit,canvas,imageTimeline);
       progressEl.value = Math.min(99,elapsed/totalDuration*100);
       if (elapsed >= totalDuration) return;
       raf = requestAnimationFrame(drawImages);
