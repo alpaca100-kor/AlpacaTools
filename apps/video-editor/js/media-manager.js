@@ -1,0 +1,49 @@
+export function createMediaManager(dependencies) {
+  const {
+    videoItems,imageItems,loadImage,hasExpectedFileType,maxDecodedImageBytes,
+    isBusy,beginPendingImageImport,endPendingImageImport,
+    renderList,updateButtons,setStatus,revokeUrl
+  } = dependencies;
+
+function addFiles(kind, files) {
+  if (isBusy()) return;
+  const selected = Array.from(files || []);
+  const valid = selected.filter(file => hasExpectedFileType(file,kind));
+  if (valid.length < selected.length) setStatus("지원하지 않는 확장자 또는 파일 형식은 제외했습니다. 실제 디코딩 가능 여부는 미리보기 또는 제작 준비 단계에서 확인합니다.","error");
+  if (!valid.length) { setStatus("선택한 파일 형식을 확인해주세요.", "error"); return; }
+  if (kind === "videos") {
+    const additions = valid.map(file => ({file,url:URL.createObjectURL(file),duration:0,width:0,height:0,transitionEffect:"none",transitionDuration:1}));
+    videoItems.push(...additions); renderList("videos"); updateButtons();
+    setStatus(additions.length + "개 동영상을 목록에 추가했습니다.");
+  } else {
+    beginPendingImageImport();
+    (async () => {
+      const additions = [];
+      try {
+        // 이미지를 한 장씩 읽어 누적 디코딩 메모리를 확인합니다.
+        // 여러 장을 동시에 디코딩하면서 메모리가 급증하는 상황을 방지합니다.
+        let decodedPixels = imageItems.reduce((sum, asset) => sum + asset.width * asset.height, 0);
+        for (const file of valid) {
+          const asset = await loadImage(file);
+          const nextPixels = decodedPixels + asset.width * asset.height;
+          if (nextPixels * 4 > maxDecodedImageBytes) {
+            revokeUrl(asset.url);
+            throw new Error("이미지를 디코딩하는 데 필요한 메모리가 너무 큽니다. 이미지 수를 줄이거나 해상도가 낮은 이미지를 사용해주세요. (권장 최대 약 512MB)");
+          }
+          additions.push(asset);
+          decodedPixels = nextPixels;
+        }
+        imageItems.push(...additions); renderList("images"); updateButtons();
+        setStatus(additions.length + "개 이미지를 목록에 추가했습니다.");
+      } catch (error) {
+        additions.forEach(asset => revokeUrl(asset.url));
+        setStatus(error && error.message ? error.message : "일부 이미지를 읽지 못했습니다.", "error");
+      } finally {
+        endPendingImageImport();
+      }
+    })();
+  }
+}
+
+  return {addFiles};
+}
