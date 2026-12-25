@@ -38,6 +38,11 @@
 .ve-thumb{width:44px;height:38px;object-fit:cover;border-radius:5px;background:#ddd}
 .ve-name{font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 .ve-meta{font-size:11px;color:var(--muted);margin-top:2px}
+.ve-transition{display:flex;align-items:center;gap:5px;flex-wrap:wrap;margin-top:6px}
+.ve-transition span{font-size:10px;color:var(--muted);white-space:nowrap}
+.ve-transition select{font:inherit;font-size:11px;min-width:0;padding:4px 5px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink)}
+.ve-transition .ve-effect{width:136px;max-width:100%}
+.ve-transition .ve-duration{width:72px}
 .ve-actions{display:flex;gap:4px}.ve-actions .ve-btn{padding:5px 7px;font-size:12px}
 .ve-empty{font-size:12px;color:var(--muted);padding:12px;border:1px dashed var(--line);border-radius:8px;text-align:center}
 .ve-field input[type=checkbox]{margin-right:6px}
@@ -81,39 +86,18 @@
       <div class="ve-field" id="videoSourceField">
         <label for="videoFiles">동영상 파일 (여러 개 선택 가능)</label>
         <input id="videoFiles" type="file" accept="video/*" multiple>
-        <p class="ve-note">선택한 순서대로 이어붙입니다. 목록에서 드래그하거나 위·아래 버튼으로 순서를 바꿀 수 있습니다.</p>
+        <p class="ve-note">선택한 순서대로 이어붙입니다. 목록에서 드래그하거나 위·아래 버튼으로 순서를 바꿀 수 있습니다. 각 항목 아래에서 다음 동영상으로 넘어갈 때의 효과를 개별 설정할 수 있습니다.</p>
         <div id="videoList" class="ve-list"><div class="ve-empty">추가된 동영상이 없습니다.</div></div>
       </div>
       <div class="ve-field ve-hidden" id="imageSourceField">
         <label for="imageFiles">슬라이드쇼 이미지 (여러 개 선택 가능)</label>
         <input id="imageFiles" type="file" accept="image/*" multiple>
-        <p class="ve-note">선택한 순서대로 슬라이드쇼를 구성합니다. 이미지마다 표시 시간을 동일하게 적용합니다.</p>
+        <p class="ve-note">선택한 순서대로 슬라이드쇼를 구성합니다. 이미지마다 표시 시간은 동일하게 적용되며, 각 항목 아래에서 다음 이미지로 넘어갈 때의 효과를 개별 설정할 수 있습니다.</p>
         <div id="imageList" class="ve-list"><div class="ve-empty">추가된 이미지가 없습니다.</div></div>
       </div>
       <div class="ve-field ve-hidden" id="slideDurationField">
         <label for="slideDuration">이미지 한 장 표시 시간</label>
         <select id="slideDuration"><option value="2">2초</option><option value="3" selected>3초</option><option value="4">4초</option><option value="5">5초</option><option value="7">7초</option><option value="10">10초</option></select>
-      </div>
-      <div class="ve-field">
-        <label for="transitionEffect">장면 전환 효과</label>
-        <select id="transitionEffect">
-          <option value="none" selected>없음 (즉시 전환)</option>
-          <option value="fade-black">검은색 페이드</option>
-          <option value="fade-white">흰색 페이드</option>
-          <option value="cross-dissolve">크로스 디졸브 (겹쳐서 전환)</option>
-        </select>
-        <p class="ve-note" id="transitionNote">검은색·흰색 페이드는 원본 길이를 유지하고, 크로스 디졸브는 장면을 겹쳐 전환 시간만큼 전체 길이가 줄어듭니다.</p>
-      </div>
-      <div class="ve-field" id="transitionDurationField">
-        <label for="transitionDuration">전환 시간</label>
-        <select id="transitionDuration">
-          <option value="0.5">0.5초</option>
-          <option value="1" selected>1초</option>
-          <option value="1.5">1.5초</option>
-          <option value="2">2초</option>
-          <option value="3">3초</option>
-        </select>
-        <p class="ve-note">크로스 디졸브는 전환 시간만큼 두 장면을 겹칩니다. 너무 짧은 장면에서는 장면 길이의 절반까지 자동으로 제한됩니다.</p>
       </div>
       <div class="ve-grid">
         <div class="ve-field">
@@ -244,10 +228,20 @@ function renderList(kind) {
   }
   target.innerHTML = items.map((item, index) => {
     const detail = kind === "videos" ? formatBytes(item.file.size) : item.width + " × " + item.height;
+    const effect = TRANSITION_EFFECT_OPTIONS.some(option => option.value === item.transitionEffect) ? item.transitionEffect : "none";
+    const duration = TRANSITION_DURATION_OPTIONS.includes(String(item.transitionDuration)) ? String(item.transitionDuration) : "1";
+    const transitionControls = index < items.length - 1
+      ? '<div class="ve-transition"><span>다음 장면 전환</span>' +
+        '<select class="ve-effect" data-transition="effect" aria-label="' + (index + 1) + '번 장면 뒤 전환 효과">' +
+        TRANSITION_EFFECT_OPTIONS.map(option => '<option value="' + option.value + '"' + (effect === option.value ? " selected" : "") + '>' + option.label + '</option>').join("") +
+        '</select><select class="ve-duration" data-transition="duration" aria-label="' + (index + 1) + '번 전환 시간"' + (effect === "none" ? " disabled" : "") + '>' +
+        TRANSITION_DURATION_OPTIONS.map(value => '<option value="' + value + '"' + (duration === value ? " selected" : "") + '>' + value + '초</option>').join("") +
+        '</select></div>'
+      : "";
     return '<div class="ve-item" draggable="true" data-kind="' + kind + '" data-index="' + index + '">' +
       '<span class="ve-grip" title="드래그하여 순서 변경">⠿</span>' +
       '<img class="ve-thumb" src="' + item.url + '" alt="미리보기">' +
-      '<div class="ve-name-wrap"><div class="ve-name" title="' + escapeHtml(item.file.name) + '">' + escapeHtml(item.file.name) + '</div><div class="ve-meta">' + escapeHtml(detail) + '</div></div>' +
+      '<div class="ve-name-wrap"><div class="ve-name" title="' + escapeHtml(item.file.name) + '">' + escapeHtml(item.file.name) + '</div><div class="ve-meta">' + escapeHtml(detail) + '</div>' + transitionControls + '</div>' +
       '<div class="ve-actions"><button class="ve-btn" type="button" data-action="up" aria-label="위로" title="위로" ' + (index === 0 ? "disabled" : "") + '>↑</button>' +
       '<button class="ve-btn" type="button" data-action="down" aria-label="아래로" title="아래로" ' + (index === items.length - 1 ? "disabled" : "") + '>↓</button>' +
       '<button class="ve-btn danger" type="button" data-action="remove" aria-label="삭제" title="삭제">×</button></div></div>';
@@ -280,6 +274,20 @@ function renderList(kind) {
       renderList(kind); updateButtons();
       setStatus("목록을 업데이트했습니다.");
     }));
+    row.querySelectorAll("select[data-transition]").forEach(select => select.addEventListener("change", () => {
+      const list = kind === "videos" ? videoItems : imageItems;
+      const index = Number(row.dataset.index);
+      const item = list[index];
+      if (!item || index >= list.length - 1) return;
+      if (select.dataset.transition === "effect") {
+        item.transitionEffect = select.value;
+        const durationSelect = row.querySelector('select[data-transition="duration"]');
+        if (durationSelect) durationSelect.disabled = item.transitionEffect === "none";
+      } else if (select.dataset.transition === "duration") {
+        item.transitionDuration = Number(select.value) || 1;
+      }
+      setStatus((index + 1) + "번 장면과 " + (index + 2) + "번 장면 사이의 전환 설정을 변경했습니다.");
+    }));
   });
 }
 function loadImage(file) {
@@ -302,7 +310,7 @@ function loadImage(file) {
         reject(new Error(file.name + " 이미지가 너무 큽니다. 4,000만 픽셀 이하의 이미지를 사용해주세요."));
         return;
       }
-      resolve({file,url,image,width:image.naturalWidth,height:image.naturalHeight});
+      resolve({file,url,image,width:image.naturalWidth,height:image.naturalHeight,transitionEffect:"none",transitionDuration:1});
     };
     image.onerror = () => {
       if (settled) return;
@@ -319,7 +327,7 @@ function addFiles(kind, files) {
   const valid = Array.from(files || []).filter(file => kind === "videos" ? file.type.startsWith("video/") : file.type.startsWith("image/"));
   if (!valid.length) { setStatus("선택한 파일 형식을 확인해주세요.", "error"); return; }
   if (kind === "videos") {
-    const additions = valid.map(file => ({file,url:URL.createObjectURL(file),duration:0,width:0,height:0}));
+    const additions = valid.map(file => ({file,url:URL.createObjectURL(file),duration:0,width:0,height:0,transitionEffect:"none",transitionDuration:1}));
     videoItems.push(...additions); renderList("videos"); updateButtons();
     setStatus(additions.length + "개 동영상을 목록에 추가했습니다.");
   } else {
@@ -437,10 +445,20 @@ function drawMedia(source, targetCanvas, fitMode, clear = true, opacity = 1) {
   }
   targetContext.restore();
 }
-function transitionSettings() {
-  const effect = $("transitionEffect").value;
-  const duration = Math.max(0, Number($("transitionDuration").value) || 0);
-  return {effect, duration:effect === "none" ? 0 : duration, color:effect === "fade-white" ? "#fff" : "#000"};
+const TRANSITION_EFFECT_OPTIONS = [
+  {value:"none",label:"없음"},
+  {value:"fade-black",label:"검은색 페이드"},
+  {value:"fade-white",label:"흰색 페이드"},
+  {value:"cross-dissolve",label:"크로스 디졸브"}
+];
+const TRANSITION_DURATION_OPTIONS = ["0.5","1","1.5","2","3"];
+function transitionSettingsFor(items, index) {
+  const item = Array.isArray(items) ? items[index] : null;
+  if (!item || index < 0 || index >= items.length - 1) return {effect:"none",duration:0,color:"#000"};
+  const validEffect = TRANSITION_EFFECT_OPTIONS.some(option => option.value === item.transitionEffect);
+  const effect = validEffect ? item.transitionEffect : "none";
+  const duration = effect === "none" ? 0 : Math.max(0.1, Number(item.transitionDuration) || 1);
+  return {effect,duration,color:effect === "fade-white" ? "#fff" : "#000"};
 }
 function crossfadeDurationForPair(firstDuration, secondDuration, settings) {
   if (!settings || settings.effect !== "cross-dissolve" || !settings.duration) return 0;
@@ -448,55 +466,98 @@ function crossfadeDurationForPair(firstDuration, secondDuration, settings) {
   if (!Number.isFinite(first) || !Number.isFinite(second) || first <= 0 || second <= 0) return 0;
   return Math.min(settings.duration, first / 2, second / 2);
 }
-function imageCrossfadeDuration(itemCount, itemDuration, settings) {
-  return itemCount > 1 ? crossfadeDurationForPair(itemDuration, itemDuration, settings) : 0;
+function imageCrossfadeDuration(items, index, itemDuration) {
+  return crossfadeDurationForPair(itemDuration,itemDuration,transitionSettingsFor(items,index));
 }
-function imageTimelineDuration(itemCount, itemDuration, settings) {
-  if (!itemCount) return 0;
-  const overlap = imageCrossfadeDuration(itemCount, itemDuration, settings);
-  return itemCount * itemDuration - Math.max(0, itemCount - 1) * overlap;
-}
-function videoTimelineDuration(items, settings) {
+function imageTimelineDuration(items,itemDuration) {
   if (!Array.isArray(items) || !items.length) return 0;
-  let total = items.reduce((sum, item) => sum + (Number(item.duration) || 0), 0);
-  if (settings && settings.effect === "cross-dissolve") {
-    for (let i = 0; i < items.length - 1; i++) {
-      total -= crossfadeDurationForPair(items[i].duration, items[i + 1].duration, settings);
+  let total = items.length * itemDuration;
+  for (let i = 0; i < items.length - 1; i++) total -= imageCrossfadeDuration(items,i,itemDuration);
+  return Math.max(0,total);
+}
+function videoTimelineDuration(items) {
+  if (!Array.isArray(items) || !items.length) return 0;
+  let total = items.reduce((sum,item)=>sum + (Number(item.duration) || 0),0);
+  for (let i = 0; i < items.length - 1; i++) {
+    total -= crossfadeDurationForPair(items[i].duration,items[i + 1].duration,transitionSettingsFor(items,i));
+  }
+  return Math.max(0,total);
+}
+function imageTransitionAppearance(index,localTime,itemDuration,items) {
+  if (index > 0) {
+    const incoming = transitionSettingsFor(items,index - 1);
+    const half = Math.min(incoming.duration / 2,itemDuration / 2);
+    if ((incoming.effect === "fade-black" || incoming.effect === "fade-white") && half > 0 && localTime < half) {
+      return {opacity:1 - localTime / half,color:incoming.color};
     }
   }
-  return Math.max(0, total);
-}
-function drawImageSequenceFrame(items, elapsed, itemDuration, fitMode, settings, targetCanvas = canvas) {
-  const overlap = imageCrossfadeDuration(items.length, itemDuration, settings);
-  if (overlap > 0) {
-    const step = itemDuration - overlap;
-    const index = Math.min(items.length - 1, Math.max(0, Math.floor(elapsed / step)));
-    const localTime = Math.max(0, elapsed - index * step);
-    if (index > 0 && localTime < overlap) {
-      const progress = Math.max(0, Math.min(1, localTime / overlap));
-      drawCrossfadeMedia(items[index - 1].image, items[index].image, targetCanvas, fitMode, progress);
-    } else {
-      drawMedia(items[index].image, targetCanvas, fitMode, true);
+  if (index < items.length - 1) {
+    const outgoing = transitionSettingsFor(items,index);
+    const half = Math.min(outgoing.duration / 2,itemDuration / 2);
+    if ((outgoing.effect === "fade-black" || outgoing.effect === "fade-white") && half > 0 && localTime > itemDuration - half) {
+      return {opacity:(localTime - (itemDuration - half)) / half,color:outgoing.color};
     }
+  }
+  return {opacity:0,color:"#000"};
+}
+function videoTransitionAppearance(index,currentTime,duration,items) {
+  if (index > 0) {
+    const incoming = transitionSettingsFor(items,index - 1);
+    const half = Math.min(incoming.duration / 2,duration / 2);
+    if ((incoming.effect === "fade-black" || incoming.effect === "fade-white") && half > 0 && currentTime < half) {
+      return {opacity:1 - currentTime / half,color:incoming.color};
+    }
+  }
+  if (index < items.length - 1) {
+    const outgoing = transitionSettingsFor(items,index);
+    const half = Math.min(outgoing.duration / 2,duration / 2);
+    if ((outgoing.effect === "fade-black" || outgoing.effect === "fade-white") && half > 0 && currentTime > duration - half) {
+      return {opacity:(currentTime - (duration - half)) / half,color:outgoing.color};
+    }
+  }
+  return {opacity:0,color:"#000"};
+}
+function drawImageSequenceFrame(items,elapsed,itemDuration,fitMode,targetCanvas = canvas) {
+  const starts = [0];
+  const overlaps = [];
+  for (let i = 0; i < items.length - 1; i++) {
+    const overlap = imageCrossfadeDuration(items,i,itemDuration);
+    overlaps.push(overlap);
+    starts.push(starts[i] + itemDuration - overlap);
+  }
+  let index = 0;
+  while (index < starts.length - 1 && elapsed >= starts[index + 1]) index++;
+  const localTime = Math.max(0,elapsed - starts[index]);
+  if (index > 0 && overlaps[index - 1] > 0 && localTime < overlaps[index - 1]) {
+    const progress = Math.max(0,Math.min(1,localTime / overlaps[index - 1]));
+    drawCrossfadeMedia(items[index - 1].image,items[index].image,targetCanvas,fitMode,progress);
     return;
   }
-  const index = Math.min(items.length - 1, Math.max(0, Math.floor(elapsed / itemDuration)));
-  const localTime = Math.max(0, elapsed - index * itemDuration);
-  const opacity = imageTransitionOpacity(index, localTime, items.length, itemDuration, settings);
-  drawTransitionMedia(items[index].image, targetCanvas, fitMode, settings, opacity);
+  const appearance = imageTransitionAppearance(index,localTime,itemDuration,items);
+  drawTransitionMedia(items[index].image,targetCanvas,fitMode,appearance,appearance.opacity);
 }
-function drawVideoSequenceFrame(state, items, fitMode, settings, targetCanvas = canvas) {
+function drawVideoSequenceFrame(state,items,fitMode,targetCanvas = canvas) {
   if (!state || !state.current || state.current.readyState < 2) return 0;
   if (state.incoming && state.overlap > 0 && state.incoming.readyState >= 2) {
-    const progress = Math.max(0, Math.min(1, (state.current.currentTime - state.transitionStart) / state.overlap));
-    drawCrossfadeMedia(state.current, state.incoming, targetCanvas, fitMode, progress);
+    const progress = Math.max(0,Math.min(1,(state.current.currentTime - state.transitionStart) / state.overlap));
+    drawCrossfadeMedia(state.current,state.incoming,targetCanvas,fitMode,progress);
     return progress;
   }
   const item = items[state.index];
   const duration = Number.isFinite(state.current.duration) ? state.current.duration : (item && item.duration);
-  const opacity = videoTransitionOpacity(state.index, state.current.currentTime, duration, items.length, settings);
-  drawTransitionMedia(state.current, targetCanvas, fitMode, settings, opacity);
+  const appearance = videoTransitionAppearance(state.index,state.current.currentTime,duration,items);
+  drawTransitionMedia(state.current,targetCanvas,fitMode,appearance,appearance.opacity);
   return 0;
+}
+function drawTransitionMedia(source,targetCanvas,fitMode,settings,opacity) {
+  drawMedia(source,targetCanvas,fitMode);
+  if (!settings || !Number.isFinite(opacity) || opacity <= 0) return;
+  const targetContext = ctxFor(targetCanvas);
+  targetContext.save();
+  targetContext.globalAlpha = Math.max(0,Math.min(1,opacity));
+  targetContext.fillStyle = settings.color || "#000";
+  targetContext.fillRect(0,0,targetCanvas.width,targetCanvas.height);
+  targetContext.restore();
 }
 function drawCrossfadeMedia(baseSource, incomingSource, targetCanvas, fitMode, progress) {
   const blend = Math.max(0, Math.min(1, Number(progress) || 0));
@@ -707,7 +768,7 @@ async function prepareVideoMetadata(items) {
   }
   return results;
 }
-async function playVideoSequence(items, settings, onState, options = {}) {
+async function playVideoSequence(items, onState, options = {}) {
   const shouldCancel = options.shouldCancel || (() => false);
   const preview = Boolean(options.preview);
   let current = videoEl;
@@ -734,7 +795,7 @@ async function playVideoSequence(items, settings, onState, options = {}) {
       checkCancelled();
       const item = items[index];
       const nextItem = items[index + 1];
-      const overlap = nextItem ? crossfadeDurationForPair(item.duration, nextItem.duration, settings) : 0;
+      const overlap = nextItem ? crossfadeDurationForPair(item.duration,nextItem.duration,transitionSettingsFor(items,index)) : 0;
       const nextLoad = nextItem
         ? loadVideoItem(nextItem, incoming).then(() => ({error:null}), error => ({error}))
         : Promise.resolve({error:null});
@@ -784,8 +845,7 @@ function previewImages() {
   videoEl.classList.add("ve-hidden"); canvas.classList.remove("ve-hidden");
   $("placeholder").classList.add("ve-hidden");
   const seconds = Number($("slideDuration").value) || 3;
-  const settings = transitionSettings();
-  const total = imageTimelineDuration(imageItems.length, seconds, settings);
+  const total = imageTimelineDuration(imageItems,seconds);
   const start = performance.now();
   if (audioUrl) {
     bgAudio.currentTime = 0;
@@ -796,7 +856,7 @@ function previewImages() {
   const render = () => {
     if (session !== activeSession) return;
     const elapsed = (performance.now() - start) / 1000;
-    drawImageSequenceFrame(imageItems, elapsed, seconds, $("fitMode").value, settings);
+    drawImageSequenceFrame(imageItems,elapsed,seconds,$("fitMode").value);
     if (elapsed >= total) { stopPreview(); setStatus("슬라이드쇼 미리보기가 끝났습니다.", "success"); return; }
     previewFrame = requestAnimationFrame(render);
   };
@@ -814,7 +874,6 @@ async function previewVideos() {
     applyCanvasDimensions(dimensions.width,dimensions.height);
     videoEl.classList.add("ve-hidden"); transitionVideoEl.classList.add("ve-hidden"); canvas.classList.remove("ve-hidden");
     $("placeholder").classList.add("ve-hidden");
-    const settings = transitionSettings();
     const useBackground = Boolean(audioUrl);
     videoAudioEnabled = !useBackground && !$("muteSource").checked;
     videoEl.muted = false; transitionVideoEl.muted = false;
@@ -829,13 +888,13 @@ async function previewVideos() {
     const draw = () => {
       if (session !== activeSession) return;
       if (videoState && videoState.current && !videoState.current.paused) {
-        const blend = drawVideoSequenceFrame(videoState,videoItems,$("fitMode").value,settings);
+        const blend = drawVideoSequenceFrame(videoState,videoItems,$("fitMode").value);
         setVideoAudioBlend(blend,videoState.current,videoState.incoming);
       }
       previewFrame = requestAnimationFrame(draw);
     };
     draw();
-    await playVideoSequence(videoItems,settings,state=>{videoState=state;},{preview:true,shouldCancel:()=>session !== activeSession});
+    await playVideoSequence(videoItems,state=>{videoState=state;},{preview:true,shouldCancel:()=>session !== activeSession});
     if (session === activeSession) {
       stopPreview();
       setStatus(metadata.length + "개 동영상 미리보기가 끝났습니다. 출력 크기: " + dimensions.width + "×" + dimensions.height + (dimensions.portrait ? " (세로형)" : " (가로형)"),"success");
@@ -921,8 +980,8 @@ async function exportVideo() {
   const supportError = getSupportError();
   if (supportError) { setStatus(supportError, "error"); return; }
   stopPreview();
-  const snapshot = {mode:currentMode(),videos:videoItems.slice(),images:imageItems.slice(),slideSeconds:Number($("slideDuration").value)||3,
-    transition:transitionSettings(),fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl};
+  const snapshot = {mode:currentMode(),videos:videoItems.map(item=>({...item})),images:imageItems.map(item=>({...item})),slideSeconds:Number($("slideDuration").value)||3,
+    fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl};
   const selectedFiles = snapshot.mode === "videos" ? snapshot.videos.map(item => item.file) : snapshot.images.map(item => item.file);
   const totalBytes = selectedFiles.reduce((sum, file) => sum + file.size, 0);
   if (!selectedFiles.length || selectedFiles.some(file => !file || !Number.isFinite(file.size))) {
@@ -949,8 +1008,8 @@ async function exportVideo() {
     applyCanvasDimensions(dims.width,dims.height);
     setStatus("출력 화면 준비 완료: " + dims.width + "×" + dims.height + (dims.portrait ? " (세로형)" : " (가로형)") + ". 미디어를 처리하고 있습니다.");
     const totalDuration = snapshot.mode === "images"
-      ? imageTimelineDuration(snapshot.images.length,snapshot.slideSeconds,snapshot.transition)
-      : videoTimelineDuration(snapshot.videos,snapshot.transition);
+      ? imageTimelineDuration(snapshot.images,snapshot.slideSeconds)
+      : videoTimelineDuration(snapshot.videos);
     if (!Number.isFinite(totalDuration) || totalDuration <= 0) throw new Error("영상 길이를 확인할 수 없습니다.");
     const estimatedRecordingBytes = totalDuration * RECORDING_BITRATE / 8;
     if (estimatedRecordingBytes > MAX_RECORDED_BYTES) {
@@ -988,7 +1047,7 @@ async function exportVideo() {
     let startedAt = 0;
     const drawImages = () => {
       const elapsed = (performance.now()-startedAt)/1000;
-      drawImageSequenceFrame(snapshot.images,elapsed,snapshot.slideSeconds,snapshot.fit,snapshot.transition,canvas);
+      drawImageSequenceFrame(snapshot.images,elapsed,snapshot.slideSeconds,snapshot.fit,canvas);
       progressEl.value = Math.min(99,elapsed/totalDuration*100);
       if (elapsed >= totalDuration) return;
       raf = requestAnimationFrame(drawImages);
@@ -996,13 +1055,11 @@ async function exportVideo() {
     let videoState = {current:videoEl,incoming:null,index:0,overlap:0,transitionStart:0};
     const drawVideo = () => {
       if (videoState && videoState.current && !videoState.current.paused) {
-        const blend = drawVideoSequenceFrame(videoState,snapshot.videos,snapshot.fit,snapshot.transition,canvas);
+        const blend = drawVideoSequenceFrame(videoState,snapshot.videos,snapshot.fit,canvas);
         setVideoAudioBlend(blend,videoState.current,videoState.incoming);
         const elapsed = snapshot.videos.slice(0,videoState.index).reduce((sum,item)=>sum + item.duration,0);
         const currentTime = videoState.current.currentTime;
-        const completedOverlap = snapshot.transition.effect === "cross-dissolve"
-          ? snapshot.videos.slice(0,videoState.index).reduce((sum,item,i)=>sum + crossfadeDurationForPair(item.duration,snapshot.videos[i + 1].duration,snapshot.transition),0)
-          : 0;
+        const completedOverlap = snapshot.videos.slice(0,videoState.index).reduce((sum,item,i)=>sum + crossfadeDurationForPair(item.duration,snapshot.videos[i + 1].duration,transitionSettingsFor(snapshot.videos,i)),0);
         const timelineElapsed = elapsed - completedOverlap + currentTime;
         progressEl.value = Math.max(0,Math.min(99,timelineElapsed/totalDuration*100));
       }
@@ -1019,7 +1076,7 @@ async function exportVideo() {
       videoAudioEnabled = !snapshot.audioUrl && !snapshot.mute;
       setVideoAudioBlend(0);
       drawVideo();
-      await playVideoSequence(snapshot.videos,snapshot.transition,state=>{
+      await playVideoSequence(snapshot.videos,state=>{
         videoState = state;
         setStatus("동영상 이어붙이기 녹화 중: " + (state.index + 1) + " / " + snapshot.videos.length);
       },{shouldCancel:()=>exportCancelRequested});
@@ -1143,17 +1200,8 @@ audioInput.addEventListener("change",event=>{
   revokeUrl(previousUrl);
   setStatus("배경음악을 추가했습니다: "+file.name);
 });
-function updateTransitionUI() {
-  const effect = $("transitionEffect").value;
-  $("transitionDurationField").classList.toggle("ve-hidden", effect === "none");
-  $("transitionNote").textContent = effect === "cross-dissolve"
-    ? "두 장면이 동시에 재생되며 자연스럽게 섞입니다. 겹치는 시간만큼 전체 영상 길이가 짧아지고, 짧은 장면에서는 각 장면 길이의 절반까지 자동 제한됩니다."
-    : effect === "none"
-      ? "장면이 바뀌는 지점에서 별도 전환 효과 없이 즉시 다음 장면으로 넘어갑니다."
-      : "검은색·흰색 페이드는 장면 사이에 지정한 색상을 거쳐 전환되며 원본 길이를 유지합니다.";
-}
+
 $("sourceMode").addEventListener("change",setModeUI);
-$("transitionEffect").addEventListener("change",updateTransitionUI);
 $("previewBtn").addEventListener("click",startPreview);
 $("stopBtn").addEventListener("click",()=>{stopPreview();setStatus("미리보기를 정지했습니다.");});
 $("exportBtn").addEventListener("click",exportVideo);
@@ -1168,7 +1216,7 @@ window.addEventListener("beforeunload",()=>{
   imageItems.forEach(item=>revokeUrl(item.url));
   revokeUrl(audioUrl); revokeUrl(outputUrl);
 });
-renderList("videos"); renderList("images"); updateTransitionUI(); updateButtons();
+renderList("videos"); renderList("images"); updateButtons();
 </script>
 </body>
 </html>
