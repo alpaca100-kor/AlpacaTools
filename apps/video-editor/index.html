@@ -12,7 +12,6 @@
 .ve-head{margin-bottom:22px}.ve-head h1{font-size:clamp(26px,4vw,36px);margin:0 0 7px;letter-spacing:-.025em}.ve-head p{color:var(--ve-muted);margin:0;font-size:14px;line-height:1.6}
 .ve-main-layout{display:grid;grid-template-columns:236px minmax(0,1fr);align-items:stretch;border:1px solid var(--ve-border);border-radius:14px;background:var(--ve-card);overflow:hidden;min-width:0}
 .ve-sidebar{padding:18px 12px;background:var(--ve-card);border-right:1px solid var(--ve-border)}
-.ve-sidebar-title{font-size:12px;font-weight:700;color:var(--ve-muted);letter-spacing:.045em;margin:2px 10px 12px}
 .ve-mode-list{display:flex;flex-direction:column;gap:4px}
 .ve-mode-button{width:100%;display:flex;align-items:center;gap:11px;padding:11px 12px;border:0;border-radius:9px;background:transparent;color:var(--ve-text);font:inherit;font-size:13.5px;text-align:left;cursor:pointer;transition:background-color 120ms ease,color 120ms ease}
 .ve-mode-button:hover:not(:disabled){background:var(--ve-card-soft)}.ve-mode-button.is-active{background:var(--ve-accent);color:#fff;font-weight:700}.ve-mode-button:disabled{opacity:.55;cursor:not-allowed}
@@ -59,7 +58,7 @@
 .ve-controls{display:flex;gap:7px;flex-wrap:wrap;margin:0 0 12px}.ve-export-panel .ve-note{margin-top:10px}.ve-export-panel .ve-status{margin-top:0}
 .ve-mode-mobile{display:none}
 @media(max-width:1100px){.ve-settings-grid{grid-template-columns:minmax(0,1fr)}.ve-bottom-grid{grid-template-columns:minmax(0,1.25fr) minmax(270px,.85fr)}}
-@media(min-width:641px) and (max-width:900px){.ve-main-layout{grid-template-columns:88px minmax(0,1fr)}.ve-sidebar{padding:14px 8px}.ve-sidebar-title,.ve-mode-footnote{display:none}.ve-mode-button{flex-direction:column;gap:5px;padding:10px 4px;text-align:center;font-size:10.5px;line-height:1.3}.ve-mode-icon{font-size:18px;width:auto}.ve-workarea{padding:18px}.ve-bottom-grid{grid-template-columns:1fr}}
+@media(min-width:641px) and (max-width:900px){.ve-main-layout{grid-template-columns:88px minmax(0,1fr)}.ve-sidebar{padding:14px 8px}.ve-mode-footnote{display:none}.ve-mode-button{flex-direction:column;gap:5px;padding:10px 4px;text-align:center;font-size:10.5px;line-height:1.3}.ve-mode-icon{font-size:18px;width:auto}.ve-workarea{padding:18px}.ve-bottom-grid{grid-template-columns:1fr}}
 @media(max-width:640px){
   .ve-wrap{padding:22px 13px 38px}.ve-head{margin-bottom:16px}.ve-head h1{font-size:27px}.ve-head p{font-size:12.5px}
   .ve-main-layout{display:block;border-radius:11px}.ve-sidebar{display:none}
@@ -83,7 +82,6 @@
 
   <div class="ve-main-layout">
     <nav class="ve-sidebar" aria-label="동영상 편집 기능">
-      <p class="ve-sidebar-title">편집 기능</p>
       <div class="ve-mode-list">
         <button class="ve-mode-button is-active" type="button" data-mode="videos" aria-pressed="true">
           <span class="ve-mode-icon" aria-hidden="true">▶</span>
