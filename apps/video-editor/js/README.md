@@ -3,6 +3,7 @@
 이 디렉터리는 브라우저 기반 무비 메이커의 ES 모듈입니다.
 
 - `app.js`: DOM 연결, UI 이벤트, 미리보기 및 내보내기 작업 흐름
+- `video-resizer-mode.js`: 별도 동영상 크기 변경 메뉴, FFmpeg 메타정보 분석, 해상도·FPS 조정 및 MP4 변환
 - `media-utils.js`: 파일 형식 판별, 이미지/오디오 디코딩 검사, 공통 포맷 함수
 - `media-manager.js`: 이미지·동영상 파일 추가 및 이미지 메모리 제한
 - `transition-engine.js`: 장면 전환 설정, 타임라인 계산, Canvas 프레임 합성
