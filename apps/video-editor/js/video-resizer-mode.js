@@ -87,8 +87,8 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         '<div class="ve-field"><label for="resizeFit">화면 맞춤</label><select id="resizeFit"><option value="contain" selected>비율 유지 (여백 추가)</option><option value="cover">화면 채우기 (가장자리 자르기)</option><option value="stretch">화면 비율 무시 (늘리기)</option></select></div>' +
         '<div class="ve-field"><label for="resizeFps">출력 초당 프레임 (FPS)</label><select id="resizeFps">' +
           '<option value="source" selected>원본 유지</option><option value="15">15 FPS</option><option value="23.976">23.976 FPS</option><option value="24">24 FPS</option>' +
-          '<option value="25">25 FPS</option><option value="29.97">29.97 FPS</option><option value="30">30 FPS</option><option value="50">50 FPS</option><option value="59.94">59.94 FPS</option><option value="60">60 FPS</option>' +
-        '</select><p class="ve-note">원본 유지를 선택하면 입력 영상의 프레임 타임스탬프를 유지합니다.</p></div>' +
+          '<option value="25">25 FPS</option><option value="29.97">29.97 FPS</option><option value="30">30 FPS</option><option value="50">50 FPS</option><option value="59.94">59.94 FPS</option><option value="60">60 FPS</option><option value="custom">사용자 지정 FPS</option>' +
+        '</select><div id="resizeCustomFpsWrap" class="ve-hidden" style="margin-top:8px"><label for="resizeCustomFps">사용자 지정 FPS (1~120)</label><input id="resizeCustomFps" type="number" min="1" max="120" step="0.01" value="30"></div><p class="ve-note">원본 유지를 선택하면 입력 영상의 프레임 타임스탬프를 유지합니다.</p></div>' +
         '<div class="ve-field"><label for="resizeQuality">화질 및 파일 크기</label><select id="resizeQuality"><option value="18">고화질 (파일 크기 큼)</option><option value="23" selected>균형 (권장)</option><option value="28">용량 우선 (파일 크기 작음)</option></select></div>' +
         '<div class="ve-resize-actions"><button class="ve-btn primary" id="resizeStartButton" type="button" disabled>MP4 변환 시작</button><button class="ve-btn danger ve-hidden" id="resizeCancelButton" type="button">작업 중단</button></div>' +
         '<div class="ve-resize-help">출력 영상은 H.264 비디오와 AAC 오디오를 사용하는 MP4 파일입니다. 입력 해상도보다 큰 크기를 선택하면 영상이 확대될 수 있습니다. 변환 중에는 브라우저 탭을 활성화해 주세요.</div>' +
@@ -111,6 +111,8 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   const ratioInput = $("resizeKeepRatio");
   const fitInput = $("resizeFit");
   const fpsInput = $("resizeFps");
+  const customFpsWrap = $("resizeCustomFpsWrap");
+  const customFpsInput = $("resizeCustomFps");
   const qualityInput = $("resizeQuality");
   const startButton = $("resizeStartButton");
   const cancelButton = $("resizeCancelButton");
@@ -331,6 +333,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     }
   });
 
+  fpsInput.addEventListener("change",() => customFpsWrap.classList.toggle("ve-hidden",fpsInput.value !== "custom"));
   presetInput.addEventListener("change",applyPreset);
   widthInput.addEventListener("input",() => {
     presetInput.value = "custom";
@@ -348,6 +351,14 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       return;
     }
     clearOutput();
+    let outputFps = fpsInput.value;
+    if (outputFps === "custom") {
+      outputFps = Number(customFpsInput.value);
+      if (!Number.isFinite(outputFps) || outputFps < 1 || outputFps > 120) {
+        setResizeStatus("사용자 지정 FPS는 1~120 범위에서 입력해주세요.","error");
+        return;
+      }
+    }
     const taskId = resizeGeneration;
     setBusy(true);
     progress.value = 0;
@@ -356,7 +367,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     try {
       const blob = await resizeEngine.convert({
         width:dimensions.width,height:dimensions.height,
-        fit:fitInput.value,fps:fpsInput.value,crf:Number(qualityInput.value)
+        fit:fitInput.value,fps:outputFps,crf:Number(qualityInput.value)
       },value => {
         if (taskId !== resizeGeneration) return;
         const percent = Math.max(0,Math.min(100,Math.round(value * 100)));
@@ -401,6 +412,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     let inputName = "";
     let operation = 0;
     let logLines = [];
+    let progressCallback = null;
     function ensureActive(token) {
       if (token !== operation) {
         const error = new Error("작업이 중단되었습니다.");
@@ -422,8 +434,9 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       ensureActive(token);
       ffmpeg = new FFmpeg();
       ffmpeg.on("log",({message}) => logLines.push(String(message || "")));
+      progressCallback = onProgress;
       ffmpeg.on("progress",({progress:value}) => {
-        if (token === operation && Number.isFinite(value) && onProgress) onProgress(value);
+        if (token === operation && Number.isFinite(value) && progressCallback) progressCallback(value);
       });
       const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
       await withTimeout(ffmpeg.load({
@@ -491,9 +504,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       }
       filters += ",setsar=1";
       if (options.fps !== "source") filters += ",fps=" + Number(options.fps);
-      ffmpeg.on("progress",({progress:value}) => {
-        if (token === operation && Number.isFinite(value) && onProgress) onProgress(value);
-      });
+      progressCallback = onProgress;
       const args = [
         "-y","-hide_banner","-i",inputName,
         "-map","0:v:0","-map","0:a?",
@@ -519,6 +530,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     }
     function cancel() {
       operation++;
+      progressCallback = null;
       if (ffmpeg) {
         try { ffmpeg.terminate(); } catch (error) { console.warn("FFmpeg 중단 실패:",error); }
       }
