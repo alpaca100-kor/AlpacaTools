@@ -311,7 +311,11 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
 
   preview.addEventListener("loadedmetadata",() => {
     if (!Number.isFinite(preview.duration) || preview.duration <= 0) return;
-    duration = preview.duration;
+    // Prefer the FFmpeg container duration once analysis is complete; otherwise
+    // use the browser metadata as an early value while FFmpeg is still loading.
+    duration = sourceMetadata && Number.isFinite(sourceMetadata.duration) && sourceMetadata.duration > 0
+      ? sourceMetadata.duration
+      : preview.duration;
     seek.max = String(duration);
     if (Number(endInput.value) <= 0 || Number(endInput.value) > duration) endInput.value = duration.toFixed(3);
     updateDisplays();
