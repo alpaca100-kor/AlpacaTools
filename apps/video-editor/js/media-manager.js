@@ -1,6 +1,7 @@
 export function createMediaManager(dependencies) {
   const {
     videoItems,imageItems,loadImage,hasExpectedFileType,maxDecodedImageBytes,
+    maxInputBytes,maxSingleVideoBytes,getAdditionalInputBytes,
     isBusy,beginPendingImageImport,endPendingImageImport,
     renderList,updateButtons,setStatus,revokeUrl
   } = dependencies;
@@ -11,6 +12,23 @@ function addFiles(kind, files) {
   const valid = selected.filter(file => hasExpectedFileType(file,kind));
   if (valid.length < selected.length) setStatus("지원하지 않는 확장자 또는 파일 형식은 제외했습니다. 실제 디코딩 가능 여부는 미리보기 또는 제작 준비 단계에서 확인합니다.","error");
   if (!valid.length) { setStatus("선택한 파일 형식을 확인해주세요.", "error"); return; }
+
+  // Check aggregate source size before creating object URLs or decoding images.
+  const currentItems = kind === "videos" ? videoItems : imageItems;
+  const existingBytes = currentItems.reduce((sum,item) => sum + (Number(item.file && item.file.size) || 0),0);
+  const incomingBytes = valid.reduce((sum,file) => sum + (Number(file.size) || 0),0);
+  const additionalBytes = typeof getAdditionalInputBytes === "function"
+    ? Math.max(0,Number(getAdditionalInputBytes()) || 0)
+    : 0;
+  if (incomingBytes + existingBytes + additionalBytes > maxInputBytes) {
+    setStatus("현재 편집 방식의 미디어와 배경음악을 합산한 입력 용량은 1GB를 초과할 수 없습니다. 파일 수 또는 용량을 줄여주세요.","error");
+    return;
+  }
+  if (kind === "videos" && valid.some(file => file.size > maxSingleVideoBytes)) {
+    setStatus("동영상 파일 한 개의 크기는 512MB 이하만 지원합니다. 더 작은 파일로 나누어 추가해주세요.","error");
+    return;
+  }
+
   if (kind === "videos") {
     const additions = valid.map(file => ({file,url:URL.createObjectURL(file),duration:0,width:0,height:0,transitionEffect:"none",transitionDuration:1}));
     videoItems.push(...additions); renderList("videos"); updateButtons();
@@ -28,7 +46,7 @@ function addFiles(kind, files) {
           const nextPixels = decodedPixels + asset.width * asset.height;
           if (nextPixels * 4 > maxDecodedImageBytes) {
             revokeUrl(asset.url);
-            throw new Error("이미지를 디코딩하는 데 필요한 메모리가 너무 큽니다. 이미지 수를 줄이거나 해상도가 낮은 이미지를 사용해주세요. (권장 최대 약 512MB)");
+            throw new Error("이미지를 디코딩하는 데 필요한 메모리가 너무 큽니다. 이미지 수를 줄이거나 해상도가 낮은 이미지를 사용해주세요. (권장 최대 약 256MiB)");
           }
           additions.push(asset);
           decodedPixels = nextPixels;
