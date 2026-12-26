@@ -437,7 +437,8 @@ function setExporting(value) {
   // Lock every editor control inside the actual application wrapper.
   // Keep the cancel button available so a running export can always be stopped.
   document.querySelectorAll(".ve-wrap input,.ve-wrap select,.ve-wrap button").forEach(control => {
-    if (control.id !== "cancelExportBtn") control.disabled = value;
+    const independentModePanel = control.closest(".ve-trim-panel, .ve-resize-panel");
+    if (control.id !== "cancelExportBtn" && !independentModePanel) control.disabled = value;
   });
   updateButtons();
 }
