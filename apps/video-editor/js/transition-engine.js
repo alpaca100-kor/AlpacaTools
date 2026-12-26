@@ -142,7 +142,7 @@ function drawCrossfadeMedia(baseSource, incomingSource, targetCanvas, fitMode, p
 }
 function drawTransitionMedia(source, targetCanvas, fitMode, settings, opacity) {
   drawMedia(source, targetCanvas, fitMode);
-  if (!settings || !settings.duration || !Number.isFinite(opacity) || opacity <= 0) return;
+  if (!settings || !Number.isFinite(opacity) || opacity <= 0) return;
   const targetContext = ctxFor(targetCanvas);
   targetContext.save();
   targetContext.globalAlpha = Math.max(0, Math.min(1, opacity));
