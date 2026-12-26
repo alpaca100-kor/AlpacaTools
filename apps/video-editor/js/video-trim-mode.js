@@ -460,7 +460,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         probeLines.push(...lines);
         if (progressDuration > 0 && progressCallback) {
           for (const line of lines) {
-            const match = line.match(/(?:^|\\s)time=(\\d+):(\\d{2}):(\\d{2}(?:\\.\\d+)?)(?:\\s|$)/i);
+            const match = line.match(/(?:^|\s)time=(\d+):(\d{2}):(\d{2}(?:\.\d+)?)(?:\s|$)/i);
             if (!match) continue;
             const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
             if (Number.isFinite(seconds)) progressCallback(Math.max(0,Math.min(0.99,seconds / progressDuration)));
