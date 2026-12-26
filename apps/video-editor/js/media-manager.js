@@ -14,14 +14,17 @@ function addFiles(kind, files) {
   if (!valid.length) { setStatus("선택한 파일 형식을 확인해주세요.", "error"); return; }
 
   // Check aggregate source size before creating object URLs or decoding images.
-  const currentItems = kind === "videos" ? videoItems : imageItems;
-  const existingBytes = currentItems.reduce((sum,item) => sum + (Number(item.file && item.file.size) || 0),0);
+  // Both mode lists remain resident while switching modes, so count both.
+  const existingBytes = [...videoItems,...imageItems].reduce(
+    (sum,item) => sum + (Number(item.file && item.file.size) || 0),
+    0
+  );
   const incomingBytes = valid.reduce((sum,file) => sum + (Number(file.size) || 0),0);
   const additionalBytes = typeof getAdditionalInputBytes === "function"
     ? Math.max(0,Number(getAdditionalInputBytes()) || 0)
     : 0;
   if (incomingBytes + existingBytes + additionalBytes > maxInputBytes) {
-    setStatus("현재 편집 방식의 미디어와 배경음악을 합산한 입력 용량은 1GB를 초과할 수 없습니다. 파일 수 또는 용량을 줄여주세요.","error");
+    setStatus("프로그램에 추가한 동영상·이미지와 배경음악의 합산 입력 용량은 1GB를 초과할 수 없습니다. 파일 수 또는 용량을 줄여주세요.","error");
     return;
   }
   if (kind === "videos" && valid.some(file => file.size > maxSingleVideoBytes)) {
