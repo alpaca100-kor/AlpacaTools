@@ -636,10 +636,13 @@ audioInput.addEventListener("change",event=>{
     setStatus("배경음악 파일은 256MB 이하만 사용할 수 있습니다.","error");
     return;
   }
-  const activeMediaBytes = activeItems().reduce((sum,item) => sum + (Number(item.file && item.file.size) || 0),0);
-  if (activeMediaBytes + file.size > MAX_INPUT_BYTES) {
+  const retainedMediaBytes = [...videoItems,...imageItems].reduce(
+    (sum,item) => sum + (Number(item.file && item.file.size) || 0),
+    0
+  );
+  if (retainedMediaBytes + file.size > MAX_INPUT_BYTES) {
     audioInput.value = "";
-    setStatus("현재 편집 방식의 미디어와 배경음악을 합산한 입력 용량은 1GB를 초과할 수 없습니다.","error");
+    setStatus("프로그램에 추가한 동영상·이미지와 배경음악의 합산 입력 용량은 1GB를 초과할 수 없습니다.","error");
     return;
   }
   const nextUrl = URL.createObjectURL(file);
