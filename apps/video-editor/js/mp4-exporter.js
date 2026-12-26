@@ -53,6 +53,9 @@ async function convertToMp4(webmBlob) {
     if (!data || data.length < 16) {
       throw new Error("MP4 변환 결과가 너무 작거나 비어 있습니다.");
     }
+    if (data.byteLength > 512 * 1024 * 1024) {
+      throw new Error("MP4 결과 파일이 512MiB를 초과하여 브라우저 메모리 보호를 위해 저장을 중단했습니다.");
+    }
     // ISO Base Media File Format의 대표적인 MP4 파일 시작 구조(ftyp box)를 확인합니다.
     const hasFtypBox = data[4] === 0x66 && data[5] === 0x74 &&
       data[6] === 0x79 && data[7] === 0x70;
