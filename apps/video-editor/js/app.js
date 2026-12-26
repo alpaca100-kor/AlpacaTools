@@ -236,6 +236,7 @@ function renderList(kind) {
       if (!moved) return;
       list.splice(to, 0, moved);
       renderList(kind); updateButtons();
+      markOutputStale();
     });
     row.querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
       if (previewBusy() || exporting || pendingImageImports > 0) return;
