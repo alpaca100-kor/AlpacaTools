@@ -1,5 +1,6 @@
 
 import {formatBytes,escapeHtml,loadImage,hasExpectedFileType,validateAudioFile} from "./media-utils.js";
+import {registerEditorMode,initializeEditorModeManager} from "./mode-manager.js";
 import {createMediaManager} from "./media-manager.js";
 import {createTransitionEngine} from "./transition-engine.js";
 import {createAudioManager} from "./audio-manager.js";
@@ -643,17 +644,10 @@ audioInput.addEventListener("change",event=>{
   })();
 });
 
-function selectMode(mode) {
-  if (mode !== "videos" && mode !== "images") return;
-  if (previewBusy() || exporting || pendingImageImports > 0) return;
-  if (currentMode() === mode) return;
+function activateBaseMode(mode) {
   $("sourceMode").value = mode;
   $("sourceMode").dispatchEvent(new Event("change",{bubbles:true}));
 }
-document.querySelectorAll(".ve-mode-button").forEach(button => {
-  button.addEventListener("click",() => selectMode(button.dataset.mode));
-});
-$("mobileSourceMode").addEventListener("change",event => selectMode(event.target.value));
 $("sourceMode").addEventListener("change",setModeUI);
 $("previewBtn").addEventListener("click",startPreview);
 $("stopBtn").addEventListener("click",()=>{stopPreview();setStatus("미리보기를 정지했습니다.");});
@@ -684,4 +678,7 @@ window.addEventListener("beforeunload",()=>{
   imageItems.forEach(item=>revokeUrl(item.url));
   revokeUrl(audioUrl); revokeUrl(outputUrl);
 });
+registerEditorMode("videos",{activate:()=>activateBaseMode("videos")});
+registerEditorMode("images",{activate:()=>activateBaseMode("images")});
+initializeEditorModeManager($("sourceMode").value);
 renderList("videos"); renderList("images"); syncModeNavigation(); updateButtons();
