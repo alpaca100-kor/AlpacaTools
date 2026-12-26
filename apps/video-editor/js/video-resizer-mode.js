@@ -1,4 +1,5 @@
 import {formatBytes,hasExpectedFileType} from "./media-utils.js";
+import {registerEditorMode} from "./mode-manager.js";
 
 const $ = id => document.getElementById(id);
 const workarea = document.querySelector(".ve-workarea");
@@ -156,14 +157,6 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       control.disabled = resizeBusy;
     });
   }
-  function syncNavigation(mode) {
-    document.querySelectorAll(".ve-mode-button").forEach(button => {
-      const active = button.dataset.mode === mode;
-      button.classList.toggle("is-active",active);
-      button.setAttribute("aria-pressed",String(active));
-    });
-    mobileMode.value = mode;
-  }
   function clearOutput() {
     if (resizeOutputUrl) URL.revokeObjectURL(resizeOutputUrl);
     resizeOutputUrl = "";
@@ -271,17 +264,15 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   function activateResizeMode() {
     if (resizeBusy || resizeModeActive) return;
     resizeModeActive = true;
-    sourceMode.value = sourceMode.value === "videos" ? "images" : "videos";
     workarea.classList.add("ve-resize-mode-active");
     panel.classList.remove("ve-hidden");
     bottomFrame.classList.add("ve-hidden");
     modeHeading.textContent = "동영상 크기 변경";
     modeDescription.textContent = "원본 동영상의 해상도와 FPS를 확인하고 원하는 크기와 프레임으로 MP4 파일을 변환합니다.";
     headerDescription.textContent = "동영상 해상도와 초당 프레임을 조정하여 MP4 파일로 저장할 수 있습니다.";
-    syncNavigation("resize");
     if (!resizeFile) setResizeStatus("동영상 파일을 선택하면 원본 정보를 확인합니다.");
   }
-  function deactivateResizeMode(mode) {
+  function deactivateResizeMode() {
     if (!resizeModeActive || resizeBusy) return;
     resizeModeActive = false;
     clearAll();
@@ -289,19 +280,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     workarea.classList.remove("ve-resize-mode-active");
     bottomFrame.classList.remove("ve-hidden");
     headerDescription.textContent = "동영상 이어붙이기와 이미지 슬라이드쇼를 한 화면에서 간편하게 제작할 수 있습니다.";
-    sourceMode.value = mode;
-    sourceMode.dispatchEvent(new Event("change",{bubbles:true}));
-    syncNavigation(mode);
   }
-
-  document.querySelectorAll(".ve-mode-button").forEach(button => button.addEventListener("click",() => {
-    if (button.dataset.mode === "resize") activateResizeMode();
-    else if (resizeModeActive) deactivateResizeMode(button.dataset.mode);
-  }));
-  mobileMode.addEventListener("change",event => {
-    if (event.target.value === "resize") activateResizeMode();
-    else if (resizeModeActive) deactivateResizeMode(event.target.value);
-  });
 
   fileInput.addEventListener("change",async event => {
     const file = event.target.files && event.target.files[0];
@@ -583,6 +562,12 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     function dispose() { cancel(); }
     return {load,convert,cancel,dispose};
   }
+
+  registerEditorMode("resize",{
+    isBusy:()=>resizeBusy,
+    activate:()=>activateResizeMode(),
+    deactivate:()=>deactivateResizeMode()
+  });
 
   document.addEventListener("visibilitychange",() => {
     if (document.hidden && resizeBusy) {
