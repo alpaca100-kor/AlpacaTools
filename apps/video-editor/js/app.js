@@ -408,7 +408,9 @@ async function startPreview() {
 }
 function setExporting(value) {
   exporting = value;
-  document.querySelectorAll(".ve-layout input,.ve-layout select,.ve-layout button").forEach(control => {
+  // Lock every editor control inside the actual application wrapper.
+  // Keep the cancel button available so a running export can always be stopped.
+  document.querySelectorAll(".ve-wrap input,.ve-wrap select,.ve-wrap button").forEach(control => {
     if (control.id !== "cancelExportBtn") control.disabled = value;
   });
   updateButtons();
@@ -657,7 +659,10 @@ $("previewBtn").addEventListener("click",startPreview);
 $("stopBtn").addEventListener("click",()=>{stopPreview();setStatus("미리보기를 정지했습니다.");});
 $("exportBtn").addEventListener("click",exportVideo);
 $("cancelExportBtn").addEventListener("click",cancelExport);
-$("audioVolume").addEventListener("input",()=>{$("audioVolumeValue").textContent=$("audioVolume").value+"%";bgAudio.volume=Number($("audioVolume").value)/100;});
+$("audioVolume").addEventListener("input",()=>{
+  $("audioVolumeValue").textContent=$("audioVolume").value+"%";
+  if (!exporting) bgAudio.volume=Number($("audioVolume").value)/100;
+});
 $("fitMode").addEventListener("change",()=>{if(previewRunning)setStatus("화면 맞춤 설정은 다음 미리보기부터 적용됩니다.");});
 window.addEventListener("resize",()=>updatePreviewStageSize());
 document.addEventListener("visibilitychange",()=>{
