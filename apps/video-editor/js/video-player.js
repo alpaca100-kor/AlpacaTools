@@ -8,8 +8,9 @@ export function createVideoPlayer({
   let activeTransitionVideoLoadCancel = null;
 
 function loadVideoItem(item, element = videoEl) {
-  return new Promise((resolve, reject) => {
+  return new Promise((resolve,reject) => {
     let settled = false;
+    let durationRepairState = "idle";
     const isPrimary = element === videoEl;
     const getActiveCancel = () => isPrimary ? activeVideoLoadCancel : activeTransitionVideoLoadCancel;
     const setActiveCancel = value => {
@@ -18,45 +19,101 @@ function loadVideoItem(item, element = videoEl) {
     };
     const cleanup = () => {
       clearTimeout(timer);
-      element.removeEventListener("loadedmetadata", onLoaded);
-      element.removeEventListener("loadeddata", onLoaded);
-      element.removeEventListener("canplay", onLoaded);
-      element.removeEventListener("error", onError);
-      element.removeEventListener("abort", onAbort);
+      element.removeEventListener("loadedmetadata",onLoaded);
+      element.removeEventListener("loadeddata",onLoaded);
+      element.removeEventListener("canplay",onLoaded);
+      element.removeEventListener("durationchange",onDurationChange);
+      element.removeEventListener("seeked",onSeeked);
+      element.removeEventListener("timeupdate",onTimeUpdate);
+      element.removeEventListener("error",onError);
+      element.removeEventListener("abort",onAbort);
     };
-    const finish = (callback, value) => {
+    const finish = (callback,value) => {
       if (settled) return;
       settled = true;
       cleanup();
       if (getActiveCancel() === cancelLoad) setActiveCancel(null);
       callback(value);
     };
-    const onLoaded = () => {
-      // Metadata alone is insufficient: wait until at least the first frame is decoded.
-      if (element.readyState < 2) return;
-      const metadata = {duration:element.duration,width:element.videoWidth,height:element.videoHeight};
-      if (!Number.isFinite(metadata.duration) || metadata.duration <= 0 || !metadata.width || !metadata.height) {
-        finish(reject, new Error(item.file.name + " 영상의 길이 또는 해상도를 확인할 수 없습니다."));
+    const hasValidMetadata = () =>
+      Number.isFinite(element.duration) && element.duration > 0 &&
+      element.videoWidth > 0 && element.videoHeight > 0;
+    const resolveWithMetadata = () => {
+      if (element.readyState < 2 || element.seeking || element.currentTime > 0.05 || !hasValidMetadata()) return;
+      finish(resolve,{duration:element.duration,width:element.videoWidth,height:element.videoHeight});
+    };
+    const checkDurationRepair = () => {
+      if (durationRepairState === "seek-end") {
+        if (!hasValidMetadata() || element.seeking) return;
+        // The out-of-range seek is complete only once the browser clamps the
+        // position to the discovered end of the WebM stream.
+        if (!element.ended && element.currentTime < element.duration - 0.1) return;
+        durationRepairState = "seek-start";
+        try {
+          element.currentTime = 0;
+        } catch (error) {
+          finish(reject,new Error(item.file.name + " 녹화 WebM의 시작 위치로 돌아가지 못했습니다. (" + (error.message || error) + ")"));
+        }
         return;
       }
-      finish(resolve, metadata);
+      if (durationRepairState === "seek-start") resolveWithMetadata();
     };
+    const startDurationRepair = () => {
+      if (durationRepairState !== "idle") return;
+      durationRepairState = "seek-end";
+      try {
+        // MediaRecorder recordings with timesliced WebM chunks can have no
+        // Duration metadata. Seeking far past the end forces duration discovery.
+        element.currentTime = 1e101;
+      } catch (error) {
+        finish(reject,new Error(item.file.name + " 녹화 WebM의 재생 시간을 확인하지 못했습니다. (" + (error.message || error) + ")"));
+      }
+    };
+    const onLoaded = () => {
+      if (element.duration === Infinity) {
+        startDurationRepair();
+        return;
+      }
+      if (durationRepairState !== "idle") {
+        checkDurationRepair();
+        return;
+      }
+      if (element.readyState < 2) return;
+      if (!hasValidMetadata()) {
+        finish(reject,new Error(item.file.name + " 영상의 길이 또는 해상도를 확인할 수 없습니다."));
+        return;
+      }
+      finish(resolve,{duration:element.duration,width:element.videoWidth,height:element.videoHeight});
+    };
+    const onDurationChange = () => {
+      if (element.duration === Infinity) startDurationRepair();
+      else checkDurationRepair();
+    };
+    const onSeeked = () => checkDurationRepair();
+    const onTimeUpdate = () => checkDurationRepair();
     const onError = () => {
       const code = element.error ? element.error.code : 0;
       const reasons = {1:"재생이 중단되었습니다.",2:"파일을 읽는 중 네트워크 오류가 발생했습니다.",3:"영상 디코딩에 실패했습니다.",4:"지원하지 않는 영상 형식 또는 코덱입니다."};
-      finish(reject, new Error(item.file.name + " 파일을 열 수 없습니다. " + (reasons[code] || "파일 손상 여부와 브라우저 지원 형식을 확인해주세요.")));
+      finish(reject,new Error(item.file.name + " 파일을 열 수 없습니다. " + (reasons[code] || "파일 손상 여부와 브라우저 지원 형식을 확인해주세요.")));
     };
-    const onAbort = () => finish(reject, new Error(item.file.name + " 영상 로딩이 중단되었습니다."));
-    const cancelLoad = () => { const error = new Error("영상 로딩이 취소되었습니다."); error.name = "AbortError"; finish(reject, error); };
-    const timer = setTimeout(() => finish(reject, new Error(item.file.name + " 영상 정보를 30초 안에 불러오지 못했습니다. 파일 손상 또는 브라우저 호환성을 확인해주세요.")), 30000);
+    const onAbort = () => finish(reject,new Error(item.file.name + " 영상 로딩이 중단되었습니다."));
+    const cancelLoad = () => {
+      const error = new Error("영상 로딩이 취소되었습니다.");
+      error.name = "AbortError";
+      finish(reject,error);
+    };
+    const timer = setTimeout(() => finish(reject,new Error(item.file.name + " 영상 정보를 30초 안에 불러오지 못했습니다. 파일 손상 또는 브라우저 호환성을 확인해주세요.")),30000);
     setActiveCancel(cancelLoad);
     element.pause();
     element.preload = "auto";
-    element.addEventListener("loadedmetadata", onLoaded);
-    element.addEventListener("loadeddata", onLoaded);
-    element.addEventListener("canplay", onLoaded);
-    element.addEventListener("error", onError);
-    element.addEventListener("abort", onAbort);
+    element.addEventListener("loadedmetadata",onLoaded);
+    element.addEventListener("loadeddata",onLoaded);
+    element.addEventListener("canplay",onLoaded);
+    element.addEventListener("durationchange",onDurationChange);
+    element.addEventListener("seeked",onSeeked);
+    element.addEventListener("timeupdate",onTimeUpdate);
+    element.addEventListener("error",onError);
+    element.addEventListener("abort",onAbort);
     element.src = item.url;
     element.load();
     if (element.readyState >= 2) onLoaded();
