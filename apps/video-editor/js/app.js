@@ -510,6 +510,7 @@ async function exportVideo() {
       if (recordedBytes > MAX_RECORDED_BYTES) {
         recordingLimitError = new Error("실제 녹화 데이터가 512MiB를 초과하여 작업을 중단했습니다. 파일 수, 영상 길이 또는 출력 해상도를 줄여주세요.");
         cancelAnimationFrame(raf);
+        videoPlayer.cancelAll();
         videoEl.pause();
         transitionVideoEl.pause();
         bgAudio.pause();
