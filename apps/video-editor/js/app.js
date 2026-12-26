@@ -48,7 +48,6 @@ const MAX_DECODED_IMAGE_BYTES = 256 * 1024 * 1024; // 이미지 디코딩 예상
 const MAX_SINGLE_VIDEO_BYTES = 512 * 1024 * 1024; // 기본 편집 동영상 파일 단일 상한 512MiB
 const MAX_CANVAS_DIMENSION = 4096; // 브라우저 Canvas 호환성을 위한 한 변의 상한
 const MAX_CANVAS_PIXELS = 1920 * 1080; // 출력 Canvas 총 픽셀 상한
-const RECORDING_BITRATE = 8000000; // MediaRecorder videoBitsPerSecond와 동일
 let activeFFmpeg = null;
 let exportCancelRequested = false;
 let backgroundVisibilityCancel = false;
@@ -489,6 +488,7 @@ async function exportVideo() {
     const first = snapshot.mode === "videos" ? snapshot.videos[0] : snapshot.images[0];
     const dims = getCanvasDimensions(snapshot.mode, snapshot.mode === "videos" ? snapshot.videos : snapshot.images);
     applyCanvasDimensions(dims.width,dims.height);
+    const recordingBitrate = dims.width * dims.height > 1280 * 720 ? 8000000 : 5000000;
     setStatus("출력 화면 준비 완료: " + dims.width + "×" + dims.height + (dims.portrait ? " (세로형)" : " (가로형)") + ". 미디어를 처리하고 있습니다.");
     const imageTimeline = snapshot.mode === "images" ? buildImageTimeline(snapshot.images,snapshot.slideSeconds) : null;
     const totalDuration = snapshot.mode === "images" ? imageTimeline.total : videoTimelineDuration(snapshot.videos);
@@ -496,7 +496,7 @@ async function exportVideo() {
     // Video sources have a useful bitrate-based preflight estimate. A still-image
     // slideshow is content-dependent and is checked against actual recorder chunks instead.
     if (snapshot.mode === "videos") {
-      const estimatedRecordingBytes = totalDuration * RECORDING_BITRATE / 8;
+      const estimatedRecordingBytes = totalDuration * recordingBitrate / 8;
       if (estimatedRecordingBytes > MAX_RECORDED_BYTES) {
         throw new Error("동영상 길이와 설정 비트레이트를 기준으로 예상한 녹화 용량이 512MiB를 초과합니다. 영상 길이를 줄이거나 낮은 해상도로 다시 시도해주세요.");
       }
@@ -515,7 +515,7 @@ async function exportVideo() {
     const tracks = [...canvasStream.getVideoTracks(), ...audioTracks];
     combinedStream = new MediaStream(tracks);
     const mime = supportedRecorderType();
-    recorder = new MediaRecorder(combinedStream,{mimeType:mime,videoBitsPerSecond:RECORDING_BITRATE});
+    recorder = new MediaRecorder(combinedStream,{mimeType:mime,videoBitsPerSecond:recordingBitrate});
     recorder.ondataavailable = event => {
       if (!event.data || !event.data.size || recordingLimitError) return;
       recordedBytes += event.data.size;
