@@ -6,14 +6,23 @@ export function createVideoPlayer({
   let activePreviewVideoWait = null;
   let activeVideoLoadCancel = null;
   let activeTransitionVideoLoadCancel = null;
+  // 목록의 길이·해상도 표시용으로 별도의 video 요소를 사용해 미리보기/내보내기 로딩과 분리합니다.
+  const metadataProbeEl = document.createElement("video");
+  metadataProbeEl.muted = true;
+  metadataProbeEl.playsInline = true;
+  const metadataProbeCancel = {value:null};
+  let metadataProbeQueue = Promise.resolve();
 
-function loadVideoItem(item, element = videoEl) {
+function loadVideoItem(item, element = videoEl, cancelState = null) {
   return new Promise((resolve,reject) => {
     let settled = false;
     let durationRepairState = "idle";
     const isPrimary = element === videoEl;
-    const getActiveCancel = () => isPrimary ? activeVideoLoadCancel : activeTransitionVideoLoadCancel;
+    const getActiveCancel = () => cancelState
+      ? cancelState.value
+      : isPrimary ? activeVideoLoadCancel : activeTransitionVideoLoadCancel;
     const setActiveCancel = value => {
+      if (cancelState) { cancelState.value = value; return; }
       if (isPrimary) activeVideoLoadCancel = value;
       else activeTransitionVideoLoadCancel = value;
     };
@@ -193,6 +202,21 @@ function waitForVideoTime(element, targetTime, item, timeoutMs, shouldCancel = (
   });
   return {promise, cancel:() => cancelWait && cancelWait()};
 }
+function readVideoMetadata(item) {
+  const run = metadataProbeQueue.then(async () => {
+    try {
+      return await loadVideoItem(item, metadataProbeEl, metadataProbeCancel);
+    } finally {
+      metadataProbeEl.removeAttribute("src");
+      metadataProbeEl.load();
+    }
+  });
+  metadataProbeQueue = run.catch(() => {});
+  return run;
+}
+function cancelMetadataProbe() {
+  if (metadataProbeCancel.value) metadataProbeCancel.value();
+}
 async function prepareVideoMetadata(items) {
   const results = [];
   for (const item of items) {
@@ -317,6 +341,7 @@ async function playVideoSequence(items, onState, options = {}) {
   }
   return {
     loadVideoItem,waitForVideoEnd,waitForVideoTime,prepareVideoMetadata,playVideoSequence,
+    readVideoMetadata,cancelMetadataProbe,
     cancelPreviewWait,cancelPlaybackWait,cancelLoads,cancelAll
   };
 }

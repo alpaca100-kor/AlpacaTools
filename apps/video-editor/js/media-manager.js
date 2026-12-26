@@ -3,8 +3,30 @@ export function createMediaManager(dependencies) {
     videoItems,imageItems,loadImage,hasExpectedFileType,maxDecodedImageBytes,
     maxInputBytes,maxSingleVideoBytes,getAdditionalInputBytes,
     isBusy,beginPendingImageImport,endPendingImageImport,
-    renderList,updateButtons,setStatus,revokeUrl,onChange = () => {}
+    renderList,updateButtons,setStatus,revokeUrl,onChange = () => {},
+    readVideoMetadata,refreshVideoItem
   } = dependencies;
+  let videoMetadataQueue = Promise.resolve();
+
+function queueVideoMetadata(additions) {
+  if (typeof readVideoMetadata !== "function") return;
+  videoMetadataQueue = videoMetadataQueue.then(async () => {
+    for (const item of additions) {
+      if (!videoItems.includes(item)) continue;
+      try {
+        const metadata = await readVideoMetadata(item);
+        if (!metadata || !videoItems.includes(item)) continue;
+        if (Number.isFinite(metadata.duration) && metadata.duration > 0) item.duration = metadata.duration;
+        if (Number.isFinite(metadata.width) && Number.isFinite(metadata.height) && metadata.width > 0 && metadata.height > 0) {
+          item.width = metadata.width; item.height = metadata.height;
+        }
+        if (typeof refreshVideoItem === "function") refreshVideoItem(item);
+      } catch (error) {
+        // 메타정보를 읽지 못해도 파일 크기만 표시한 채 추가·미리보기·내보내기 흐름은 유지합니다.
+      }
+    }
+  }).catch(() => {});
+}
 
 function addFiles(kind, files) {
   if (isBusy()) return;
@@ -42,6 +64,7 @@ function addFiles(kind, files) {
     onChange();
     setStatus(additions.length + "개 동영상 추가, " + excludedNames.length + "개 제외" +
       (excludedNames.length ? ": " + excludedNames.join(", ") : ""),excludedNames.length ? "error" : "");
+    queueVideoMetadata(additions);
   } else {
     beginPendingImageImport();
     (async () => {

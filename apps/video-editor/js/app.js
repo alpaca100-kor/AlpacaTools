@@ -1,5 +1,5 @@
 
-import {formatBytes,escapeHtml,loadImage,hasExpectedFileType,validateAudioFile} from "./media-utils.js";
+import {formatBytes,formatDuration,escapeHtml,loadImage,hasExpectedFileType,validateAudioFile} from "./media-utils.js";
 import {registerEditorMode,initializeEditorModeManager} from "./mode-manager.js";
 import {createMediaManager} from "./media-manager.js";
 import {createTransitionEngine} from "./transition-engine.js";
@@ -78,7 +78,7 @@ const videoPlayer = createVideoPlayer({
   isExporting:()=>exporting,isExportCancelRequested:()=>exportCancelRequested,
   checkExportCancelled,crossfadeDurationForPair,transitionSettingsFor
 });
-const {prepareVideoMetadata,playVideoSequence} = videoPlayer;
+const {prepareVideoMetadata,playVideoSequence,readVideoMetadata} = videoPlayer;
 const mediaManager = createMediaManager({
   videoItems,imageItems,loadImage,hasExpectedFileType,
   maxDecodedImageBytes:MAX_DECODED_IMAGE_BYTES,
@@ -88,7 +88,8 @@ const mediaManager = createMediaManager({
   isBusy:()=>previewBusy() || exporting || pendingImageImports > 0,
   beginPendingImageImport:()=>{pendingImageImports++;updateButtons();},
   endPendingImageImport:()=>{pendingImageImports=Math.max(0,pendingImageImports-1);updateButtons();},
-  renderList,updateButtons,setStatus,revokeUrl,onChange:markOutputStale
+  renderList,updateButtons,setStatus,revokeUrl,onChange:markOutputStale,
+  readVideoMetadata,refreshVideoItem:updateVideoItemMeta
 });
 const addFiles = mediaManager.addFiles;
 const mp4Exporter = createMp4Exporter({
@@ -178,15 +179,39 @@ function updateButtons() {
     });
   });
 }
+function videoItemDetail(item) {
+  const parts = [];
+  const duration = formatDuration(item.duration);
+  if (duration) parts.push(duration);
+  if (Number(item.width) > 0 && Number(item.height) > 0) parts.push(item.width + " × " + item.height);
+  const size = formatBytes(item.file && item.file.size);
+  if (size) parts.push(size);
+  return parts.join(" · ");
+}
+function updateVideoItemMeta(item) {
+  const index = videoItems.indexOf(item);
+  if (index < 0) return;
+  const row = document.querySelector('#videoList .ve-item[data-kind="videos"][data-index="' + index + '"]');
+  const meta = row && row.querySelector(".ve-meta");
+  if (meta) meta.textContent = videoItemDetail(item);
+}
+function resetPreviewPlaceholder() {
+  canvas.classList.add("ve-hidden");
+  videoEl.classList.add("ve-hidden");
+  transitionVideoEl.classList.add("ve-hidden");
+  if (canvas.width && canvas.height) ctx.clearRect(0,0,canvas.width,canvas.height);
+  const placeholder = $("placeholder");
+  if (placeholder) placeholder.classList.remove("ve-hidden");
+}
 function renderList(kind) {
   const items = kind === "videos" ? videoItems : imageItems;
   const target = $(kind === "videos" ? "videoList" : "imageList");
   if (!items.length) {
-    target.innerHTML = '<div class="ve-empty">추가된 ' + (kind === "videos" ? "동영상" : "이미지") + '가 없습니다.</div>';
+    target.innerHTML = '<div class="ve-empty">' + (kind === "videos" ? "추가된 동영상이 없습니다." : "추가된 이미지가 없습니다.") + '</div>';
     return;
   }
   target.innerHTML = items.map((item, index) => {
-    const detail = kind === "videos" ? formatBytes(item.file.size) : item.width + " × " + item.height;
+    const detail = kind === "videos" ? videoItemDetail(item) : item.width + " × " + item.height;
     const effect = TRANSITION_EFFECT_OPTIONS.some(option => option.value === item.transitionEffect) ? item.transitionEffect : "none";
     const duration = TRANSITION_DURATION_OPTIONS.includes(String(item.transitionDuration)) ? String(item.transitionDuration) : "1";
     const transitionControls = index < items.length - 1
@@ -242,12 +267,17 @@ function renderList(kind) {
       if (previewBusy() || exporting || pendingImageImports > 0) return;
       const list = kind === "videos" ? videoItems : imageItems;
       const index = Number(row.dataset.index), action = button.dataset.action;
-      if (action === "remove") { const removed = list.splice(index, 1)[0]; revokeUrl(removed.url); }
+      if (action === "remove") { const removed = list.splice(index, 1)[0]; if (removed) revokeUrl(removed.url); }
       if (action === "up" && index > 0) [list[index - 1], list[index]] = [list[index], list[index - 1]];
       if (action === "down" && index < list.length - 1) [list[index + 1], list[index]] = [list[index], list[index + 1]];
       renderList(kind); updateButtons();
       markOutputStale();
-      setStatus("목록을 업데이트했습니다.");
+      if (action === "remove" && kind === currentMode() && !list.length) {
+        resetPreviewPlaceholder();
+        setStatus("먼저 동영상 또는 이미지를 추가하세요.");
+      } else {
+        setStatus("목록을 업데이트했습니다.");
+      }
     }));
     row.querySelectorAll("select[data-transition]").forEach(select => select.addEventListener("change", () => {
       if (previewBusy() || exporting || pendingImageImports > 0) return;
@@ -776,6 +806,7 @@ window.addEventListener("beforeunload",event=>{
 window.addEventListener("pagehide",event=>{
   if (event.persisted) return;
   stopPreview();
+  videoPlayer.cancelMetadataProbe();
   stopMediaPlayback();
   stopStreamTracks(audioManager.audioDestination && audioManager.audioDestination.stream);
   videoItems.forEach(item=>revokeUrl(item.url));

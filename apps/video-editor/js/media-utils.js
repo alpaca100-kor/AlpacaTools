@@ -9,6 +9,15 @@ export function formatBytes(bytes) {
   while (value >= 1024 && index < units.length - 1) { value /= 1024; index++; }
   return value.toFixed(index ? 1 : 0) + " " + units[index];
 }
+export function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds <= 0) return "";
+  const total = Math.floor(seconds);
+  const hours = Math.floor(total / 3600);
+  const minutes = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  return (hours ? String(hours).padStart(2,"0") + ":" : "") +
+    String(minutes).padStart(2,"0") + ":" + String(secs).padStart(2,"0");
+}
 export function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, char => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[char]));
 }
