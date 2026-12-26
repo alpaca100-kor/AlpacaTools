@@ -40,12 +40,19 @@ function addFiles(kind, files) {
     beginPendingImageImport();
     (async () => {
       const additions = [];
+      const decodeFailedNames = [];
       try {
         // 이미지를 한 장씩 읽어 누적 디코딩 메모리를 확인합니다.
         // 여러 장을 동시에 디코딩하면서 메모리가 급증하는 상황을 방지합니다.
         let decodedPixels = imageItems.reduce((sum, asset) => sum + asset.width * asset.height, 0);
         for (const file of valid) {
-          const asset = await loadImage(file);
+          let asset;
+          try {
+            asset = await loadImage(file);
+          } catch (error) {
+            decodeFailedNames.push(file.name);
+            continue;
+          }
           const nextPixels = decodedPixels + asset.width * asset.height;
           if (nextPixels * 4 > maxDecodedImageBytes) {
             revokeUrl(asset.url);
@@ -55,7 +62,9 @@ function addFiles(kind, files) {
           decodedPixels = nextPixels;
         }
         imageItems.push(...additions); renderList("images"); updateButtons();
-        setStatus(additions.length + "개 이미지를 목록에 추가했습니다.");
+        setStatus(additions.length + "개 이미지를 목록에 추가했습니다." +
+          (decodeFailedNames.length ? " 읽지 못해 제외한 파일: " + decodeFailedNames.join(", ") : ""),
+          decodeFailedNames.length || !additions.length ? "error" : "");
       } catch (error) {
         additions.forEach(asset => revokeUrl(asset.url));
         setStatus(error && error.message ? error.message : "일부 이미지를 읽지 못했습니다.", "error");
