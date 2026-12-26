@@ -43,7 +43,8 @@ const MAX_INPUT_BYTES = 1024 * 1024 * 1024; // 미디어와 배경음악을 합�
 const MAX_AUDIO_BYTES = 256 * 1024 * 1024; // 배경음악 단일 파일 최대 256MB
 const MAX_AUDIO_DURATION_SECONDS = 4 * 60 * 60; // 배경음악 최대 4시간
 const MAX_RECORDED_BYTES = 512 * 1024 * 1024; // 녹화 중간 파일 최대 512MB
-const MAX_DECODED_IMAGE_BYTES = 512 * 1024 * 1024; // 디코딩 이미지 예상 메모리 최대 512MB
+const MAX_DECODED_IMAGE_BYTES = 256 * 1024 * 1024; // 이미지 디코딩 예상 메모리 상한 256MiB
+const MAX_SINGLE_VIDEO_BYTES = 512 * 1024 * 1024; // 기본 편집 동영상 파일 단일 상한 512MiB
 const MAX_CANVAS_DIMENSION = 4096; // 브라우저 Canvas 호환성을 위한 한 변의 상한
 const MAX_CANVAS_PIXELS = 1920 * 1080; // 출력 Canvas 총 픽셀 상한
 const RECORDING_BITRATE = 8000000; // MediaRecorder videoBitsPerSecond와 동일
@@ -79,6 +80,9 @@ const {prepareVideoMetadata,playVideoSequence} = videoPlayer;
 const mediaManager = createMediaManager({
   videoItems,imageItems,loadImage,hasExpectedFileType,
   maxDecodedImageBytes:MAX_DECODED_IMAGE_BYTES,
+  maxInputBytes:MAX_INPUT_BYTES,
+  maxSingleVideoBytes:MAX_SINGLE_VIDEO_BYTES,
+  getAdditionalInputBytes:()=>audioFile ? audioFile.size : 0,
   isBusy:()=>previewBusy() || exporting || pendingImageImports > 0,
   beginPendingImageImport:()=>{pendingImageImports++;updateButtons();},
   endPendingImageImport:()=>{pendingImageImports=Math.max(0,pendingImageImports-1);updateButtons();},
@@ -427,13 +431,17 @@ function cancelExport() {
   if (activeFFmpeg) { try { activeFFmpeg.terminate(); } catch (error) { console.warn("FFmpeg 중단 실패:", error); } }
   setStatus("작업 중단을 요청했습니다. 현재 처리 단계를 정리하고 있습니다.");
 }
-async function waitForExport(durationMs) {
+async function waitForExport(durationMs, getStopError = () => null) {
   const endAt = performance.now() + durationMs;
   while (performance.now() < endAt) {
     checkExportCancelled();
+    const stopError = getStopError();
+    if (stopError) throw stopError;
     await new Promise(resolve => setTimeout(resolve, Math.min(200, endAt - performance.now())));
   }
   checkExportCancelled();
+  const stopError = getStopError();
+  if (stopError) throw stopError;
 }
 async function exportVideo() {
   if (document.hidden) { setStatus("브라우저 탭이 활성화된 상태에서 MP4 제작을 시작해주세요.","error"); return; }
@@ -473,9 +481,13 @@ async function exportVideo() {
     const imageTimeline = snapshot.mode === "images" ? buildImageTimeline(snapshot.images,snapshot.slideSeconds) : null;
     const totalDuration = snapshot.mode === "images" ? imageTimeline.total : videoTimelineDuration(snapshot.videos);
     if (!Number.isFinite(totalDuration) || totalDuration <= 0) throw new Error("영상 길이를 확인할 수 없습니다.");
-    const estimatedRecordingBytes = totalDuration * RECORDING_BITRATE / 8;
-    if (estimatedRecordingBytes > MAX_RECORDED_BYTES) {
-      throw new Error("예상 녹화 데이터가 512MB를 초과합니다. 영상 길이를 줄이거나 낮은 해상도로 다시 시도해주세요.");
+    // Video sources have a useful bitrate-based preflight estimate. A still-image
+    // slideshow is content-dependent and is checked against actual recorder chunks instead.
+    if (snapshot.mode === "videos") {
+      const estimatedRecordingBytes = totalDuration * RECORDING_BITRATE / 8;
+      if (estimatedRecordingBytes > MAX_RECORDED_BYTES) {
+        throw new Error("동영상 길이와 설정 비트레이트를 기준으로 예상한 녹화 용량이 512MiB를 초과합니다. 영상 길이를 줄이거나 낮은 해상도로 다시 시도해주세요.");
+      }
     }
     checkExportCancelled();
     await ensureAudioGraph();
@@ -496,7 +508,11 @@ async function exportVideo() {
       if (!event.data || !event.data.size || recordingLimitError) return;
       recordedBytes += event.data.size;
       if (recordedBytes > MAX_RECORDED_BYTES) {
-        recordingLimitError = new Error("녹화 중간 파일이 512MB를 초과했습니다. 영상 길이를 줄이거나 낮은 해상도로 다시 시도해주세요.");
+        recordingLimitError = new Error("실제 녹화 데이터가 512MiB를 초과하여 작업을 중단했습니다. 파일 수, 영상 길이 또는 출력 해상도를 줄여주세요.");
+        cancelAnimationFrame(raf);
+        videoEl.pause();
+        transitionVideoEl.pause();
+        bgAudio.pause();
         if (recorder && recorder.state !== "inactive") recorder.stop();
         return;
       }
@@ -535,7 +551,7 @@ async function exportVideo() {
       if (snapshot.audioUrl) { await bgAudio.play(); audioStarted = true; }
       startedAt = performance.now();
       drawImages();
-      await waitForExport(totalDuration * 1000);
+      await waitForExport(totalDuration * 1000,()=>recordingLimitError);
     } else {
       videoAudioEnabled = !snapshot.audioUrl && !snapshot.mute;
       setVideoAudioBlend(0);
@@ -543,7 +559,7 @@ async function exportVideo() {
         videoState = state;
         setStatus("동영상 이어붙이기 녹화 중: " + (state.index + 1) + " / " + snapshot.videos.length);
       },{
-        shouldCancel:()=>exportCancelRequested,
+        shouldCancel:()=>exportCancelRequested || Boolean(recordingLimitError),
         onReady:async state=>{
           videoState = state;
           // loadVideoItem has waited for the first decoded frame; paint it before recording.
@@ -570,7 +586,8 @@ async function exportVideo() {
     setStatus("녹화 완료. MP4 파일로 변환하고 있습니다.");
     await convertToMp4(webm);
   } catch (error) {
-    if (backgroundVisibilityCancel) setStatus("브라우저 탭이 백그라운드로 이동하여 녹화가 중단되었습니다. 탭을 활성화한 상태에서 다시 제작해주세요.","error");
+    if (recordingLimitError) setStatus(recordingLimitError.message,"error");
+    else if (backgroundVisibilityCancel) setStatus("브라우저 탭이 백그라운드로 이동하여 녹화가 중단되었습니다. 탭을 활성화한 상태에서 다시 제작해주세요.","error");
     else if (exportCancelRequested || error.name === "AbortError") setStatus("작업을 중단했습니다. 임시 데이터와 미디어 트랙을 정리했습니다.");
     else { console.error(error); setStatus("처리하지 못했습니다: " + friendlyError(error), "error"); }
   } finally {
@@ -616,6 +633,12 @@ audioInput.addEventListener("change",event=>{
   if (file.size > MAX_AUDIO_BYTES) {
     audioInput.value = "";
     setStatus("배경음악 파일은 256MB 이하만 사용할 수 있습니다.","error");
+    return;
+  }
+  const activeMediaBytes = activeItems().reduce((sum,item) => sum + (Number(item.file && item.file.size) || 0),0);
+  if (activeMediaBytes + file.size > MAX_INPUT_BYTES) {
+    audioInput.value = "";
+    setStatus("현재 편집 방식의 미디어와 배경음악을 합산한 입력 용량은 1GB를 초과할 수 없습니다.","error");
     return;
   }
   const nextUrl = URL.createObjectURL(file);
