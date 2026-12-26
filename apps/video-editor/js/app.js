@@ -151,7 +151,14 @@ function updateButtons() {
   document.querySelectorAll(".ve-mode-button, #mobileSourceMode").forEach(control => { control.disabled = listLocked; });
   document.querySelectorAll(".ve-list .ve-item").forEach(row => {
     row.draggable = !listLocked;
-    row.querySelectorAll("button").forEach(control => { control.disabled = listLocked; });
+    const itemCount = row.dataset.kind === "videos" ? videoItems.length : imageItems.length;
+    const itemIndex = Number(row.dataset.index);
+    row.querySelectorAll("button[data-action]").forEach(control => {
+      const action = control.dataset.action;
+      const boundaryDisabled = (action === "up" && itemIndex === 0) ||
+        (action === "down" && itemIndex === itemCount - 1);
+      control.disabled = listLocked || boundaryDisabled;
+    });
     const effectSelect = row.querySelector('select[data-transition="effect"]');
     row.querySelectorAll('select[data-transition]').forEach(control => {
       const durationDisabled = control.dataset.transition === "duration" && effectSelect && effectSelect.value === "none";
