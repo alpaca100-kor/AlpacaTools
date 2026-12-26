@@ -40,7 +40,7 @@ async function convertToMp4(webmBlob) {
     inputBuffer = null;
     webmBlob = null;
     const exitCode = await withTimeout(
-      ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]),
+      ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-r","30","output.mp4"]),
       30 * 60 * 1000,
       "MP4 인코딩 시간이 30분을 초과했습니다."
     );
