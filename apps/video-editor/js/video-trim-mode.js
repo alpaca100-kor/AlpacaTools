@@ -430,6 +430,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     let inputName = "";
     let operation = 0;
     let progressCallback = null;
+    let progressDuration = 0;
     let probeLines = [];
     const fastMp4VideoCodecs = new Set(["h264","hevc","mpeg4","av1","mjpeg"]);
     const fastMp4AudioCodecs = new Set(["aac","mp3","alac","ac3","eac3"]);
@@ -455,12 +456,26 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       ffmpeg = new FFmpeg();
       probeLines = [];
       ffmpeg.on("log",({message}) => {
-        const lines = String(message || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        const lines = String(message || "").split(/[\r\n]+/).map(line => line.trim()).filter(Boolean);
         probeLines.push(...lines);
+        if (progressDuration > 0 && progressCallback) {
+          for (const line of lines) {
+            const match = line.match(/(?:^|\\s)time=(\\d+):(\\d{2}):(\\d{2}(?:\\.\\d+)?)(?:\\s|$)/i);
+            if (!match) continue;
+            const seconds = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+            if (Number.isFinite(seconds)) progressCallback(Math.max(0,Math.min(0.99,seconds / progressDuration)));
+          }
+        }
       });
       progressCallback = onProgress;
-      ffmpeg.on("progress",({progress:value}) => {
-        if (token === operation && Number.isFinite(value) && progressCallback) progressCallback(value);
+      ffmpeg.on("progress",({progress:value,time}) => {
+        if (token !== operation || !progressCallback) return;
+        if (progressDuration > 0 && Number.isFinite(time)) {
+          const seconds = Math.max(0,time) / 1000000;
+          progressCallback(Math.max(0,Math.min(0.99,seconds / progressDuration)));
+        } else if (progressDuration <= 0 && Number.isFinite(value)) {
+          progressCallback(value);
+        }
       });
       const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
       await withTimeout(ffmpeg.load({
@@ -535,6 +550,8 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       const end = Number(options.end);
       if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) throw new Error("자르기 시작·종료 시간이 올바르지 않습니다.");
       progressCallback = onProgress;
+      progressDuration = end - start;
+      if (progressCallback) progressCallback(0);
       const outputName = "trimmed-output.mp4";
       let args;
       if (options.method === "fast") {
@@ -546,10 +563,10 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
           "-pix_fmt","yuv420p","-threads","2","-c:a","aac","-b:a","192k","-map_metadata","0",
           "-movflags","+faststart","-max_muxing_queue_size","2048","-f","mp4",outputName];
       }
-      const exitCode = await withTimeout(ffmpeg.exec(args),30*60*1000,"동영상 자르기 작업이 30분을 초과했습니다.");
-      ensureActive(token);
-      if (exitCode !== 0) throw new Error("FFmpeg가 오류 코드 " + exitCode + "(으)로 종료되었습니다.");
       try {
+        const exitCode = await withTimeout(ffmpeg.exec(args),30*60*1000,"동영상 자르기 작업이 30분을 초과했습니다.");
+        ensureActive(token);
+        if (exitCode !== 0) throw new Error("FFmpeg가 오류 코드 " + exitCode + "(으)로 종료되었습니다.");
         const result = await withTimeout(ffmpeg.readFile(outputName),120000,"결과 파일을 읽는 시간이 초과되었습니다.");
         ensureActive(token);
         if (!result || !result.byteLength) throw new Error("MP4 결과 파일이 비어 있습니다.");
@@ -560,11 +577,13 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         if (!blob.size) throw new Error("MP4 결과 파일이 비어 있습니다.");
         return blob;
       } finally {
+        progressDuration = 0;
         try { await ffmpeg.deleteFile(outputName); } catch (_) {}
       }
     }
     function cancel() {
       operation++;
+      progressDuration = 0;
       progressCallback = null;
       if (ffmpeg) { try { ffmpeg.terminate(); } catch (error) { console.warn("FFmpeg 중단 실패:",error); } }
       ffmpeg = null;
