@@ -129,16 +129,6 @@ function drawVideoSequenceFrame(state,items,fitMode,targetCanvas = canvas) {
   drawTransitionMedia(state.current,targetCanvas,fitMode,appearance,appearance.opacity);
   return 0;
 }
-function drawTransitionMedia(source,targetCanvas,fitMode,settings,opacity) {
-  drawMedia(source,targetCanvas,fitMode);
-  if (!settings || !Number.isFinite(opacity) || opacity <= 0) return;
-  const targetContext = ctxFor(targetCanvas);
-  targetContext.save();
-  targetContext.globalAlpha = Math.max(0,Math.min(1,opacity));
-  targetContext.fillStyle = settings.color || "#000";
-  targetContext.fillRect(0,0,targetCanvas.width,targetCanvas.height);
-  targetContext.restore();
-}
 function drawCrossfadeMedia(baseSource, incomingSource, targetCanvas, fitMode, progress) {
   const blend = Math.max(0, Math.min(1, Number(progress) || 0));
   drawMedia(baseSource, targetCanvas, fitMode, true);
@@ -160,20 +150,6 @@ function drawTransitionMedia(source, targetCanvas, fitMode, settings, opacity) {
   targetContext.fillRect(0, 0, targetCanvas.width, targetCanvas.height);
   targetContext.restore();
 }
-function imageTransitionOpacity(index, localTime, itemCount, itemDuration, settings) {
-  if (!settings || settings.effect === "cross-dissolve" || !settings.duration || itemCount < 2) return 0;
-  const half = Math.min(settings.duration / 2, itemDuration / 2);
-  if (index > 0 && localTime < half) return 1 - localTime / half;
-  if (index < itemCount - 1 && localTime > itemDuration - half) return (localTime - (itemDuration - half)) / half;
-  return 0;
-}
-function videoTransitionOpacity(index, currentTime, duration, itemCount, settings) {
-  if (!settings || settings.effect === "cross-dissolve" || !settings.duration || itemCount < 2) return 0;
-  const half = Math.min(settings.duration / 2, duration / 2);
-  if (index > 0 && currentTime < half) return 1 - currentTime / half;
-  if (index < itemCount - 1 && currentTime > duration - half) return (currentTime - (duration - half)) / half;
-  return 0;
-}
 function ctxFor(targetCanvas) { return targetCanvas === canvas ? ctx : targetCanvas.getContext("2d"); }
 
   return {
@@ -181,6 +157,6 @@ function ctxFor(targetCanvas) { return targetCanvas === canvas ? ctx : targetCan
     crossfadeDurationForPair,imageCrossfadeDuration,buildImageTimeline,
     imageTimelineDuration,videoTimelineDuration,imageTransitionAppearance,
     videoTransitionAppearance,drawImageSequenceFrame,drawVideoSequenceFrame,
-    drawMedia,drawTransitionMedia,drawCrossfadeMedia,imageTransitionOpacity,videoTransitionOpacity
+    drawMedia,drawTransitionMedia,drawCrossfadeMedia
   };
 }
