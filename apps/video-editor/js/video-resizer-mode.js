@@ -466,6 +466,15 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         new Promise((_,reject) => { timer = setTimeout(() => reject(new Error(message)),timeoutMs); })
       ]).finally(() => clearTimeout(timer));
     }
+    // FFmpeg 스트림 로그의 "Video: h264 (High) (avc1 / 0x31637661)," 같은 원문에서
+    // 괄호 설명과 16진수 태그를 빼고 코덱 이름(h264)만 남깁니다.
+    // 코덱 이름을 읽지 못하면 빈 문자열을 반환해 호출부에서 대체 문구를 쓰게 합니다.
+    function extractCodecName(line,kind) {
+      const match = line && line.match(new RegExp(kind + ":\\s*([^,\\n]+)","i"));
+      if (!match) return "";
+      const name = match[1].trim().split(/[\s(]/)[0];
+      return /^[a-z0-9_.+-]+$/i.test(name) ? name.toLowerCase() : "";
+    }
     async function load(file,onProgress) {
       const token = ++operation;
       const {FFmpeg} = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/ffmpeg@0.12.10/dist/esm/index.js");
@@ -528,15 +537,15 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       const duration = durationMatch
         ? Number(durationMatch[1]) * 3600 + Number(durationMatch[2]) * 60 + Number(durationMatch[3])
         : 0;
-      const codecMatch = videoLine.match(/Video:\s*([^,]+)/i);
       const audioLine = logLines.find(line => /Audio:/i.test(line)) || "";
-      const audioMatch = audioLine.match(/Audio:\s*([^,]+)/i);
+      const videoCodec = extractCodecName(videoLine,"Video");
+      const audioCodec = extractCodecName(audioLine,"Audio");
       return {
         width,height,
         fps:fpsMatch ? Number(fpsMatch[1]) : 0,
         duration,
-        videoCodec:codecMatch ? codecMatch[1].trim() : "확인 불가",
-        audioCodec:audioMatch ? audioMatch[1].trim() : ""
+        videoCodec:videoCodec || "확인 불가",
+        audioCodec:audioLine ? (audioCodec || "확인 불가") : ""
       };
     }
     async function convert(options,onProgress) {
