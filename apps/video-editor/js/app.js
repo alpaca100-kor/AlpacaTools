@@ -28,6 +28,7 @@ let imageItems = [];
 let audioUrl = "";
 let audioFile = null;
 let audioDuration = 0;
+let audioLoading = false;
 let outputUrl = "";
 let previewUrls = [];
 let previewFrame = 0;
@@ -105,6 +106,14 @@ function setStatus(message, type = "") {
 function revokeUrl(url) {
   if (url) { try { URL.revokeObjectURL(url); } catch (error) { console.warn("URL 정리 실패:", error); } }
 }
+function updateAudioFileInfo() {
+  const info = $("audioFileInfo");
+  const name = $("audioFileName");
+  if (!info || !name) return;
+  const hasAudio = Boolean(audioFile && audioUrl);
+  name.textContent = hasAudio ? audioFile.name : "";
+  info.classList.toggle("ve-hidden",!hasAudio);
+}
 function stopStreamTracks(...streams) {
   streams.filter(Boolean).forEach(stream => {
     try { stream.getTracks().forEach(track => { try { track.stop(); } catch (_) {} }); }
@@ -135,7 +144,9 @@ function updateButtons() {
   $("cancelExportBtn").classList.toggle("ve-hidden", !exporting);
   videoInput.disabled = listLocked;
   imageInput.disabled = listLocked;
-  audioInput.disabled = listLocked;
+  audioInput.disabled = listLocked || audioLoading;
+  const removeAudioButton = $("removeAudioBtn");
+  if (removeAudioButton) removeAudioButton.disabled = listLocked || audioLoading || !audioFile;
   $("sourceMode").disabled = listLocked;
   document.querySelectorAll(".ve-mode-button, #mobileSourceMode").forEach(control => { control.disabled = listLocked; });
   document.querySelectorAll(".ve-list .ve-item").forEach(row => {
@@ -647,7 +658,8 @@ audioInput.addEventListener("change",event=>{
     return;
   }
   const nextUrl = URL.createObjectURL(file);
-  audioInput.disabled = true;
+  audioLoading = true;
+  updateButtons();
   (async()=>{
     try {
       const metadata = await validateAudioFile(nextUrl,file.name);
@@ -661,15 +673,32 @@ audioInput.addEventListener("change",event=>{
       bgAudio.src = audioUrl;
       bgAudio.load();
       revokeUrl(previousUrl);
+      updateAudioFileInfo();
       setStatus("배경음악을 확인하고 추가했습니다: "+file.name);
     } catch(error) {
       revokeUrl(nextUrl);
       setStatus(error && error.message ? error.message : "오디오 파일을 읽지 못했습니다.","error");
     } finally {
-      audioInput.disabled = exporting || previewBusy() || pendingImageImports > 0;
+      audioLoading = false;
       audioInput.value = "";
+      updateButtons();
     }
   })();
+});
+$("removeAudioBtn").addEventListener("click",()=>{
+  if (audioLoading || previewBusy() || exporting || pendingImageImports > 0 || !audioFile) return;
+  bgAudio.pause();
+  bgAudio.removeAttribute("src");
+  bgAudio.load();
+  const previousUrl = audioUrl;
+  audioUrl = "";
+  audioFile = null;
+  audioDuration = 0;
+  audioInput.value = "";
+  revokeUrl(previousUrl);
+  updateAudioFileInfo();
+  updateButtons();
+  setStatus("배경음악을 제거했습니다. MP4 제작 시 원본 동영상 소리를 사용할 수 있습니다.","success");
 });
 
 function activateBaseMode(mode) {

@@ -162,6 +162,10 @@
             <label for="audioFile">배경음악 (선택)</label>
             <input id="audioFile" type="file" accept="audio/*">
             <p class="ve-note">선택하면 원본 동영상의 소리 대신 배경음악을 사용합니다. 음악 길이가 짧으면 결과 영상 길이에 맞춰 반복합니다.</p>
+            <div id="audioFileInfo" class="ve-actions ve-hidden" style="align-items:center;margin-top:8px">
+              <span id="audioFileName" class="ve-note"></span>
+              <button class="ve-btn danger" id="removeAudioBtn" type="button">배경음악 제거</button>
+            </div>
           </div>
           <div class="ve-field">
             <label for="audioVolume">오디오 음량</label>
