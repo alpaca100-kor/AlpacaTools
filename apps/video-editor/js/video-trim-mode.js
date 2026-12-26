@@ -101,6 +101,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   const endInput = $("trimEndInput");
   const methodInput = $("trimMethod");
   const qualityInput = $("trimQuality");
+  const fastOption = methodInput.querySelector('option[value="fast"]');
   const startButton = $("trimStartButton");
   const cancelButton = $("trimCancelButton");
   const status = $("trimStatus");
@@ -118,6 +119,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   let trimEngine = null;
   let duration = 0;
   let pausedAt = 0;
+  let sourceMetadata = null;
 
   function setStatus(message,type) {
     status.textContent = String(message || "");
@@ -192,7 +194,12 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     trimFile = null;
     duration = 0;
     pausedAt = 0;
+    sourceMetadata = null;
     trimReady = false;
+    fastOption.disabled = false;
+    methodInput.value = "accurate";
+    qualityInput.disabled = false;
+    $("trimMethodNote").textContent = "지정한 시점에 맞춰 영상과 음성을 재인코딩합니다. 처리 시간이 더 걸릴 수 있습니다.";
     seek.min = "0"; seek.max = "0"; seek.value = "0";
     startInput.value = "0"; endInput.value = "0";
     updateDisplays();
@@ -261,8 +268,20 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         if (taskId === trimGeneration) progress.value = Math.max(0,Math.min(100,Math.round(value * 100)));
       });
       if (taskId !== trimGeneration) return;
-      duration = Number.isFinite(preview.duration) && preview.duration > 0 ? preview.duration : info.duration;
+      sourceMetadata = info;
+      duration = Number.isFinite(info.duration) && info.duration > 0
+        ? info.duration
+        : (Number.isFinite(preview.duration) && preview.duration > 0 ? preview.duration : 0);
       if (!Number.isFinite(duration) || duration <= 0) throw new Error("동영상 재생 시간을 확인할 수 없습니다.");
+
+      fastOption.disabled = !info.fastCutSupported;
+      if (!info.fastCutSupported) {
+        methodInput.value = "accurate";
+        qualityInput.disabled = false;
+        $("trimMethodNote").textContent = "빠른 자르기를 사용할 수 없습니다. " + info.fastCutReason + " 정밀 자르기를 이용해주세요.";
+      } else {
+        $("trimMethodNote").textContent = "원본 코덱이 MP4 컨테이너와 호환됩니다. 재인코딩 없이 빠르게 추출하지만 키프레임에 따라 시작 지점이 달라질 수 있습니다.";
+      }
       seek.max = String(duration);
       startInput.value = "0.000";
       endInput.value = duration.toFixed(3);
@@ -271,7 +290,11 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       $("trimSetEnd").disabled = false;
       updateDisplays();
       progress.classList.add("ve-hidden");
-      setStatus("동영상 준비가 완료되었습니다. 미리보기를 일시정지한 뒤 원하는 재생 위치를 시작 또는 종료 지점으로 지정하세요.","success");
+      const codecSummary = "영상 " + info.videoCodecs.join(", ") +
+        (info.audioCodecs.length ? " / 오디오 " + info.audioCodecs.join(", ") : " / 오디오 없음");
+      setStatus("동영상 준비가 완료되었습니다. FFmpeg 분석 정보: " + codecSummary +
+        (info.fastCutSupported ? ". 빠른 자르기를 사용할 수 있습니다." : ". " + info.fastCutReason + " 정밀 자르기를 사용하세요.") +
+        " 미리보기를 일시정지한 뒤 원하는 재생 위치를 시작 또는 종료 지점으로 지정하세요.","success");
       validateRange(false);
     } catch (error) {
       if (taskId !== trimGeneration) return;
@@ -329,9 +352,15 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     validateRange(true);
   }));
   methodInput.addEventListener("change",() => {
+    if (methodInput.value === "fast" && sourceMetadata && !sourceMetadata.fastCutSupported) {
+      methodInput.value = "accurate";
+      setStatus("이 동영상의 코덱은 MP4에 안전하게 복사할 수 없습니다. 정밀 자르기를 사용해주세요.","error");
+    }
     const accurate = methodInput.value === "accurate";
     $("trimMethodNote").textContent = accurate
-      ? "지정한 시점에 맞춰 영상과 음성을 재인코딩합니다. 처리 시간이 더 걸릴 수 있습니다."
+      ? (sourceMetadata && !sourceMetadata.fastCutSupported
+        ? "원본 코덱을 H.264/AAC로 변환하여 MP4 호환성을 확보합니다."
+        : "지정한 시점에 맞춰 영상과 음성을 재인코딩합니다. 처리 시간이 더 걸릴 수 있습니다.")
       : "재인코딩 없이 빠르게 추출합니다. 실제 시작 지점은 키프레임 위치에 따라 입력값과 다를 수 있습니다.";
     qualityInput.disabled = !accurate || trimBusy;
   });
@@ -339,6 +368,10 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   startButton.addEventListener("click",async() => {
     if (!trimReady || !trimEngine || !trimFile || trimBusy) return;
     if (!validateRange(true)) return;
+    if (methodInput.value === "fast" && sourceMetadata && !sourceMetadata.fastCutSupported) {
+      setStatus("빠른 자르기를 사용할 수 없습니다. " + sourceMetadata.fastCutReason + " 정밀 자르기를 선택해주세요.","error");
+      return;
+    }
     const start = Number(startInput.value);
     const end = Number(endInput.value);
     clearOutput();
@@ -393,6 +426,9 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     let inputName = "";
     let operation = 0;
     let progressCallback = null;
+    let probeLines = [];
+    const fastMp4VideoCodecs = new Set(["h264","hevc","mpeg4","av1","mjpeg"]);
+    const fastMp4AudioCodecs = new Set(["aac","mp3","alac","ac3","eac3"]);
     function ensureActive(token) {
       if (token !== operation) {
         const error = new Error("작업이 중단되었습니다.");
@@ -413,9 +449,10 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       const {toBlobURL} = await import("https://cdn.jsdelivr.net/npm/@ffmpeg/util@0.12.1/dist/esm/index.js");
       ensureActive(token);
       ffmpeg = new FFmpeg();
+      probeLines = [];
       ffmpeg.on("log",({message}) => {
-        const match = String(message || "").match(/Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)/i);
-        if (match && !duration) duration = Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3]);
+        const lines = String(message || "").split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+        probeLines.push(...lines);
       });
       progressCallback = onProgress;
       ffmpeg.on("progress",({progress:value}) => {
@@ -434,7 +471,56 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       await withTimeout(ffmpeg.writeFile(inputName,data),120000,"원본 동영상을 변환 엔진에 전달하는 시간이 초과되었습니다.");
       buffer = null;
       ensureActive(token);
-      return {duration};
+
+      // FFmpeg에 입력 스트림 정보를 요청합니다. 출력 파일을 지정하지 않아 종료 코드 1이
+      // 반환될 수 있으므로, 종료 코드만 보지 않고 실제 스트림·재생 시간 로그도 검사합니다.
+      const probeExitCode = await withTimeout(
+        ffmpeg.exec(["-hide_banner","-i",inputName]),
+        120000,
+        "FFmpeg 동영상 정보 분석 시간이 2분을 초과했습니다."
+      );
+      ensureActive(token);
+      if (probeExitCode !== 0 && probeExitCode !== 1) {
+        throw new Error("FFmpeg 동영상 정보 분석이 종료 코드 " + probeExitCode + "(으)로 실패했습니다.");
+      }
+
+      const videoLines = probeLines.filter(line => /Video:/i.test(line));
+      const audioLines = probeLines.filter(line => /Audio:/i.test(line));
+      const videoCodecs = videoLines.map(line => {
+        const match = line.match(/Video:\s*([a-z0-9_]+)/i);
+        return match ? match[1].toLowerCase() : "";
+      }).filter(Boolean);
+      const audioCodecs = audioLines.map(line => {
+        const match = line.match(/Audio:\s*([a-z0-9_]+)/i);
+        return match ? match[1].toLowerCase() : "";
+      }).filter(Boolean);
+      const logText = probeLines.join("\n");
+      if (/Invalid data found|Error opening input|No such file or directory|Permission denied/i.test(logText)) {
+        throw new Error("FFmpeg가 원본 동영상 스트림을 읽지 못했습니다. 파일 손상 또는 코덱을 확인해주세요.");
+      }
+      if (!videoCodecs.length) {
+        throw new Error("FFmpeg 분석 결과에서 영상 스트림을 찾지 못했습니다.");
+      }
+
+      const durationMatch = logText.match(/Duration:\s*(\d+):([0-5]\d):([0-5]\d(?:\.\d+)?)/i);
+      const parsedDuration = durationMatch
+        ? Number(durationMatch[1]) * 3600 + Number(durationMatch[2]) * 60 + Number(durationMatch[3])
+        : 0;
+      const unsupportedVideo = videoCodecs.find(codec => !fastMp4VideoCodecs.has(codec));
+      const unsupportedAudio = audioCodecs.find(codec => !fastMp4AudioCodecs.has(codec));
+      const fastCutSupported = !unsupportedVideo && !unsupportedAudio;
+      let fastCutReason = "";
+      if (unsupportedVideo) fastCutReason = "영상 코덱 " + unsupportedVideo + "은(는) 빠른 MP4 복사를 지원하지 않습니다.";
+      else if (unsupportedAudio) fastCutReason = "오디오 코덱 " + unsupportedAudio + "은(는) 빠른 MP4 복사를 지원하지 않습니다.";
+      else if (!audioLines.length) fastCutReason = "";
+      return {
+        duration:parsedDuration,
+        videoCodecs,
+        audioCodecs,
+        hasAudio:audioLines.length > 0,
+        fastCutSupported,
+        fastCutReason
+      };
     }
     async function trim(options,onProgress) {
       if (!ffmpeg || !inputName) throw new Error("원본 동영상 준비를 먼저 완료해주세요.");
