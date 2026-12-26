@@ -3,7 +3,7 @@ export function createMediaManager(dependencies) {
     videoItems,imageItems,loadImage,hasExpectedFileType,maxDecodedImageBytes,
     maxInputBytes,maxSingleVideoBytes,getAdditionalInputBytes,
     isBusy,beginPendingImageImport,endPendingImageImport,
-    renderList,updateButtons,setStatus,revokeUrl
+    renderList,updateButtons,setStatus,revokeUrl,onChange = () => {}
   } = dependencies;
 
 function addFiles(kind, files) {
@@ -35,6 +35,7 @@ function addFiles(kind, files) {
   if (kind === "videos") {
     const additions = valid.map(file => ({file,url:URL.createObjectURL(file),duration:0,width:0,height:0,transitionEffect:"none",transitionDuration:1}));
     videoItems.push(...additions); renderList("videos"); updateButtons();
+    onChange();
     setStatus(additions.length + "개 동영상을 목록에 추가했습니다.");
   } else {
     beginPendingImageImport();
@@ -62,6 +63,7 @@ function addFiles(kind, files) {
           decodedPixels = nextPixels;
         }
         imageItems.push(...additions); renderList("images"); updateButtons();
+        if (additions.length) onChange();
         setStatus(additions.length + "개 이미지를 목록에 추가했습니다." +
           (decodeFailedNames.length ? " 읽지 못해 제외한 파일: " + decodeFailedNames.join(", ") : ""),
           decodeFailedNames.length || !additions.length ? "error" : "");

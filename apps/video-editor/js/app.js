@@ -88,7 +88,7 @@ const mediaManager = createMediaManager({
   isBusy:()=>previewBusy() || exporting || pendingImageImports > 0,
   beginPendingImageImport:()=>{pendingImageImports++;updateButtons();},
   endPendingImageImport:()=>{pendingImageImports=Math.max(0,pendingImageImports-1);updateButtons();},
-  renderList,updateButtons,setStatus,revokeUrl
+  renderList,updateButtons,setStatus,revokeUrl,onChange:markOutputStale
 });
 const addFiles = mediaManager.addFiles;
 const mp4Exporter = createMp4Exporter({
@@ -102,6 +102,12 @@ const {convertToMp4} = mp4Exporter;
 function setStatus(message, type = "") {
   statusEl.textContent = String(message || "");
   statusEl.className = "ve-status" + (type ? " " + type : "");
+}
+function markOutputStale() {
+  progressEl.classList.add("ve-hidden");
+  if (!outputUrl) return;
+  $("downloadLink").textContent = "이전에 만든 MP4 다운로드";
+  downloadArea.style.display = "block";
 }
 function revokeUrl(url) {
   if (url) { try { URL.revokeObjectURL(url); } catch (error) { console.warn("URL 정리 실패:", error); } }
@@ -233,6 +239,7 @@ function renderList(kind) {
       if (action === "up" && index > 0) [list[index - 1], list[index]] = [list[index], list[index - 1]];
       if (action === "down" && index < list.length - 1) [list[index + 1], list[index]] = [list[index], list[index + 1]];
       renderList(kind); updateButtons();
+      markOutputStale();
       setStatus("목록을 업데이트했습니다.");
     }));
     row.querySelectorAll("select[data-transition]").forEach(select => select.addEventListener("change", () => {
@@ -249,6 +256,7 @@ function renderList(kind) {
         item.transitionDuration = Number(select.value) || 1;
       }
       if (previewRunning) stopPreview();
+      markOutputStale();
       setStatus((index + 1) + "번 장면과 " + (index + 2) + "번 장면 사이의 전환 설정을 변경했습니다.");
     }));
   });
@@ -272,6 +280,7 @@ function syncModeNavigation() {
 }
 function setModeUI() {
   if (previewBusy() || exporting || pendingImageImports > 0) { updateButtons(); return; }
+  markOutputStale();
   const images = currentMode() === "images";
   syncModeNavigation();
   $("videoSourceField").classList.toggle("ve-hidden", images);
@@ -478,6 +487,7 @@ async function exportVideo() {
   const supportError = getSupportError();
   if (supportError) { setStatus(supportError, "error"); return; }
   stopPreview();
+  markOutputStale();
   const snapshot = {mode:currentMode(),videos:videoItems.map(item=>({...item})),images:imageItems.map(item=>({...item})),slideSeconds:Number($("slideDuration").value)||3,
     fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl,audioFile,audioDuration};
   const selectedFiles = snapshot.mode === "videos" ? snapshot.videos.map(item => item.file) : snapshot.images.map(item => item.file);
@@ -494,7 +504,7 @@ async function exportVideo() {
   }
   exportCancelRequested = false;
   setExporting(true);
-  progressEl.classList.remove("ve-hidden"); progressEl.value = 0; downloadArea.style.display = "none";
+  progressEl.classList.remove("ve-hidden"); progressEl.value = 0;
   const chunks = [];
   let recordedBytes = 0;
   let recordingLimitError = null;
@@ -692,6 +702,7 @@ audioInput.addEventListener("change",event=>{
       bgAudio.load();
       revokeUrl(previousUrl);
       updateAudioFileInfo();
+      markOutputStale();
       setStatus("배경음악을 확인하고 추가했습니다: "+file.name);
     } catch(error) {
       revokeUrl(nextUrl);
@@ -715,6 +726,7 @@ $("removeAudioBtn").addEventListener("click",()=>{
   audioInput.value = "";
   revokeUrl(previousUrl);
   updateAudioFileInfo();
+  markOutputStale();
   updateButtons();
   setStatus("배경음악을 제거했습니다. MP4 제작 시 원본 동영상 소리를 사용할 수 있습니다.","success");
 });
@@ -731,8 +743,10 @@ $("cancelExportBtn").addEventListener("click",cancelExport);
 $("audioVolume").addEventListener("input",()=>{
   $("audioVolumeValue").textContent=$("audioVolume").value+"%";
   if (!exporting) bgAudio.volume=Number($("audioVolume").value)/100;
+  markOutputStale();
 });
-$("fitMode").addEventListener("change",()=>{if(previewRunning)setStatus("화면 맞춤 설정은 다음 미리보기부터 적용됩니다.");});
+$("fitMode").addEventListener("change",()=>{markOutputStale();if(previewRunning)setStatus("화면 맞춤 설정은 다음 미리보기부터 적용됩니다.");});
+["resolution","slideDuration","muteSource"].forEach(id => $(id).addEventListener("change",markOutputStale));
 window.addEventListener("resize",()=>updatePreviewStageSize());
 document.addEventListener("visibilitychange",()=>{
   if (!document.hidden) return;
