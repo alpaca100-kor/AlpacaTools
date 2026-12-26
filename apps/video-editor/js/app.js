@@ -765,7 +765,15 @@ document.addEventListener("visibilitychange",()=>{
     setStatus("브라우저 탭이 백그라운드로 이동하여 미리보기를 중지했습니다.","error");
   }
 });
-window.addEventListener("beforeunload",()=>{
+window.addEventListener("beforeunload",event=>{
+  const hasWork = videoItems.length > 0 || imageItems.length > 0 || Boolean(audioFile) ||
+    Boolean(outputUrl) || exporting || previewBusy() || pendingImageImports > 0 || audioLoading;
+  if (!hasWork) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+window.addEventListener("pagehide",event=>{
+  if (event.persisted) return;
   stopPreview();
   stopMediaPlayback();
   stopStreamTracks(audioManager.audioDestination && audioManager.audioDestination.stream);

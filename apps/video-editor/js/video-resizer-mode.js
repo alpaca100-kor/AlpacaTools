@@ -619,7 +619,13 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       setResizeStatus("브라우저 탭이 백그라운드로 이동하여 작업을 중단했습니다. 탭을 활성화한 상태에서 파일을 다시 선택해주세요.","error");
     }
   });
-  window.addEventListener("beforeunload",() => {
+  window.addEventListener("beforeunload",event => {
+    if (!resizeFile && !resizeBusy && !resizeOutputUrl) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+  window.addEventListener("pagehide",event => {
+    if (event.persisted) return;
     if (resizeEngine) resizeEngine.dispose();
     if (resizePreviewUrl) URL.revokeObjectURL(resizePreviewUrl);
     if (resizeOutputUrl) URL.revokeObjectURL(resizeOutputUrl);
