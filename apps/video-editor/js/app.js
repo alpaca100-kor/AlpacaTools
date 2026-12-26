@@ -38,6 +38,7 @@ let pendingImageImports = 0;
 let exporting = false;
 let activeSession = 0;
 let videoAudioEnabled = true;
+let internalDrag = null;
 
 // 브라우저 메모리 보호를 위한 상한값
 const MAX_INPUT_BYTES = 1024 * 1024 * 1024; // 미디어와 배경음악을 합산한 입력 파일 최대 1GB
@@ -191,21 +192,30 @@ function renderList(kind) {
   target.querySelectorAll(".ve-item").forEach(row => {
     row.addEventListener("dragstart", event => {
       if (previewBusy() || exporting || pendingImageImports > 0) { event.preventDefault(); return; }
-      event.dataTransfer.setData("text/plain", row.dataset.index);
+      const dragIndex = Number(row.dataset.index);
+      if (!Number.isInteger(dragIndex)) { event.preventDefault(); return; }
+      internalDrag = {kind,index:dragIndex};
+      event.dataTransfer.setData("text/plain", String(dragIndex));
       event.dataTransfer.effectAllowed = "move";
       row.classList.add("dragging");
     });
-    row.addEventListener("dragend", () => row.classList.remove("dragging"));
+    row.addEventListener("dragend", () => { internalDrag = null; row.classList.remove("dragging"); });
     row.addEventListener("dragover", event => { event.preventDefault(); if (previewBusy() || exporting || pendingImageImports > 0) return; row.classList.add("drag-over"); });
     row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
     row.addEventListener("drop", event => {
       event.preventDefault(); row.classList.remove("drag-over");
       if (previewBusy() || exporting || pendingImageImports > 0) return;
-      const from = Number(event.dataTransfer.getData("text/plain"));
+      const drag = internalDrag;
+      internalDrag = null;
+      if (!drag || drag.kind !== kind) return;
+      const from = drag.index;
       const to = Number(row.dataset.index);
-      if (!Number.isInteger(from) || from === to) return;
       const list = kind === "videos" ? videoItems : imageItems;
-      const moved = list.splice(from, 1)[0]; list.splice(to, 0, moved);
+      if (!Number.isInteger(from) || from < 0 || from >= list.length ||
+          !Number.isInteger(to) || to < 0 || to >= list.length || from === to) return;
+      const moved = list.splice(from, 1)[0];
+      if (!moved) return;
+      list.splice(to, 0, moved);
       renderList(kind); updateButtons();
     });
     row.querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
