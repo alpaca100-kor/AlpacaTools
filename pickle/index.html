@@ -1,0 +1,334 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>피클(Pickle) 지침 모음 | ALPACA TOOLS</title>
+<meta name="description" content="피클(Pickle) AI 비서에 적용할 지침을 모아 둔 페이지입니다. 지침 파일을 내려받거나 본문을 복사해 피클 채팅에 전달할 수 있습니다.">
+<meta name="keywords" content="피클, Pickle, 지침, 도보 경로 안내, 저시력, ALPACA TOOLS">
+<link rel="icon" type="image/png" href="../assets/logo.png">
+
+<meta property="og:title" content="피클(Pickle) 지침 모음 | ALPACA TOOLS">
+<meta property="og:description" content="피클(Pickle) AI 비서에 적용할 지침을 모아 둔 페이지입니다. 지침 파일을 내려받거나 본문을 복사해 피클 채팅에 전달할 수 있습니다.">
+<meta property="og:image" content="../assets/logo.png">
+<meta property="og:type" content="website">
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+<!-- 모든 페이지 공통 스타일 (색상 변수, 리셋, 헤더, 푸터, scroll-behavior 등) -->
+<link rel="stylesheet" href="../style.css">
+
+<style>
+  /* ===== 이 페이지에서만 쓰는 스타일 ===== */
+  body{ line-height:1.6; }
+
+  /* 사용 안내 */
+  .pickle-howto{
+    background:var(--surface); border:1px solid var(--line); border-radius:14px;
+    padding:18px 22px; margin:0 0 24px;
+  }
+  .pickle-howto h2{font-size:15px; font-weight:800; margin:0 0 4px;}
+  .pickle-howto p{font-size:14.5px; color:var(--muted); margin:0; max-width:720px;}
+
+  /* 지침 카드 목록 */
+  .guide-list{display:flex; flex-direction:column; gap:18px; padding:0 0 64px;}
+  .guide-card{background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:24px 26px;}
+  .guide-title-row{display:flex; align-items:center; gap:10px; flex-wrap:wrap; margin:0 0 8px;}
+  .guide-title-row h2{font-size:19px; font-weight:800; letter-spacing:-0.01em; line-height:1.35; margin:0;}
+  .guide-badge{
+    display:inline-flex; align-items:center; flex-shrink:0;
+    background:var(--accent-tint); color:var(--accent);
+    font-size:12px; font-weight:800; letter-spacing:0.02em;
+    border-radius:999px; padding:4px 10px;
+  }
+  .guide-meta{font-size:13px; color:var(--muted); margin:0 0 8px;}
+  .guide-meta code{font-size:12.5px; background:var(--paper); border:1px solid var(--line); border-radius:5px; padding:1px 6px;}
+  .guide-desc{font-size:14.5px; color:var(--muted); margin:0 0 18px; max-width:680px;}
+
+  /* 버튼 */
+  .guide-actions{display:flex; flex-wrap:wrap; gap:10px;}
+  .gbtn{
+    display:inline-flex; align-items:center; justify-content:center;
+    min-height:44px; padding:0 18px;
+    border:1px solid var(--line); border-radius:9px;
+    background:var(--surface); color:var(--ink);
+    font:inherit; font-size:14px; font-weight:700; line-height:1.2;
+    cursor:pointer; text-align:center;
+  }
+  .gbtn:hover{border-color:var(--ink);}
+  .gbtn-primary{background:var(--ink); border-color:var(--ink); color:#fff;}
+  .gbtn-primary:hover{background:var(--accent); border-color:var(--accent); color:#fff;}
+  .gbtn:disabled{opacity:.55; cursor:default;}
+
+  /* 복사 결과 안내 (aria-live) */
+  .copy-status{min-height:1.4em; margin:10px 0 0; font-size:13.5px; font-weight:700; color:var(--accent);}
+  .copy-status:empty{display:none;}
+  .manual-copy{margin:10px 0 0;}
+  .manual-copy p{font-size:13.5px; color:var(--muted); margin:0 0 6px;}
+  .manual-copy textarea{
+    width:100%; min-height:180px; padding:12px;
+    border:1px solid var(--line); border-radius:10px;
+    background:var(--paper); color:var(--ink);
+    font:inherit; font-size:13.5px; line-height:1.6;
+  }
+
+  /* 내용 보기 본문 */
+  .guide-body{border-top:1px solid var(--line); margin-top:18px; padding-top:18px;}
+  .guide-body .md-h1{font-size:17px; font-weight:800; margin:0 0 4px;}
+  .guide-body .md-h2{font-size:15.5px; font-weight:800; margin:22px 0 8px;}
+  .guide-body .md-quote{
+    margin:12px 0 4px; padding:12px 16px;
+    background:var(--accent-tint); border-left:4px solid var(--accent);
+    border-radius:0 10px 10px 0; font-size:14.5px;
+  }
+  .guide-body .md-list{margin:0 0 6px; padding-left:22px;}
+  .guide-body .md-list li{font-size:14.5px; margin-bottom:6px;}
+  .guide-body p{font-size:14.5px; margin:8px 0;}
+  .guide-note{font-size:14px; color:var(--muted); margin:0 0 24px;}
+  .guide-body .guide-note{margin:0;}
+
+  @media (max-width:500px){
+    .guide-card{padding:18px 16px;}
+    .guide-title-row h2{font-size:17px;}
+    .gbtn{flex:1 1 140px;}
+    .pickle-howto{padding:16px 18px;}
+  }
+</style>
+</head>
+<body>
+
+<!-- 반드시 필요하며, 절대 삭제하지 마세요: 빌드 시 partials/header.html로 자동 치환됩니다 -->
+<!--#include header-->
+
+<main>
+  <div class="wrap">
+
+    <section class="page-hero">
+      <h1>피클(Pickle) 지침 모음</h1>
+      <p>피클 AI 비서에 적용할 지침을 모아 둔 페이지입니다. 필요한 지침을 내려받거나 본문을 복사해 피클 채팅에 전달해 주세요.</p>
+    </section>
+
+    <section class="pickle-howto" aria-labelledby="pickle-howto-title">
+      <h2 id="pickle-howto-title">이용 방법</h2>
+      <p>파일을 다운로드해 피클 채팅에 첨부하거나, '본문 복사'를 눌러 채팅에 그대로 붙여 넣어 전달해 주세요.</p>
+    </section>
+
+    <!--
+      지침 카드 추가 방법
+      아래 <article class="guide-card"> 블록을 복사한 뒤
+      1) 제목·최종 수정일·설명을 바꾸고
+      2) 다운로드 링크의 href·download 값, 복사 버튼의 data-copy,
+         내용 보기 버튼의 data-md-toggle을 새 .md 파일 경로로 바꾸고
+      3) 복사 상태·본문 영역의 id와 aria-controls·aria-describedby 값을 겹치지 않게 바꿉니다.
+    -->
+    <section class="guide-list" aria-label="피클 지침 목록">
+
+      <article class="guide-card" aria-labelledby="guide-walking-title">
+        <div class="guide-title-row">
+          <span class="guide-badge">.md</span>
+          <h2 id="guide-walking-title">저시력 시각장애인용 도보 경로 안내 지침</h2>
+        </div>
+        <p class="guide-meta">최종 수정 <time datetime="2026-12-26">2026-12-26</time> · 파일 <code>walking-guidance.md</code></p>
+        <p class="guide-desc">큰길 우선, 확실한 랜드마크, 진행 방향 12시 기준 시계 방향 안내 등 저시력 시각장애인이 따라가기 쉬운 도보 경로 안내 기준입니다.</p>
+
+        <div class="guide-actions">
+          <a class="gbtn gbtn-primary" href="./walking-guidance.md" download="walking-guidance.md">.md 다운로드</a>
+          <button class="gbtn" type="button" data-copy="./walking-guidance.md" aria-describedby="walking-copy-status">본문 복사</button>
+          <button class="gbtn" type="button" data-md-toggle="./walking-guidance.md" aria-expanded="false" aria-controls="walking-body">내용 보기</button>
+        </div>
+
+        <p class="copy-status" id="walking-copy-status" role="status" aria-live="polite"></p>
+        <div class="guide-body" id="walking-body" hidden></div>
+      </article>
+
+    </section>
+
+    <noscript>
+      <p class="guide-note">이 브라우저에서는 '내용 보기'와 '본문 복사'를 사용할 수 없습니다. '.md 다운로드'로 파일을 받아 확인해 주세요.</p>
+    </noscript>
+
+  </div>
+</main>
+
+<!-- 반드시 필요하며, 절대 삭제하지 마세요: 빌드 시 partials/footer.html로 자동 치환됩니다 -->
+<!--#include footer-->
+
+<script>
+(function () {
+  var mdCache = {};
+
+  function escapeHtml(text) {
+    return String(text).replace(/[&<>"']/g, function (ch) {
+      return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[ch];
+    });
+  }
+
+  function inlineMd(text) {
+    return escapeHtml(text).replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+  }
+
+  // 지침 .md 파일에 쓰이는 문법(제목·인용·목록·강조)만 HTML로 바꿉니다.
+  function renderMarkdown(md) {
+    var lines = String(md).replace(/\r\n?/g, "\n").split("\n");
+    var out = [];
+    var i = 0;
+    while (i < lines.length) {
+      var line = lines[i];
+      if (/^\s*$/.test(line)) { i++; continue; }
+      if (/^# /.test(line)) {
+        out.push('<h3 class="md-h1">' + inlineMd(line.slice(2).trim()) + "</h3>");
+        i++; continue;
+      }
+      if (/^## /.test(line)) {
+        out.push('<h4 class="md-h2">' + inlineMd(line.slice(3).trim()) + "</h4>");
+        i++; continue;
+      }
+      if (/^>/.test(line)) {
+        var quote = [];
+        while (i < lines.length && /^>/.test(lines[i])) {
+          quote.push(inlineMd(lines[i].replace(/^>\s?/, "").trim()));
+          i++;
+        }
+        out.push('<blockquote class="md-quote">' + quote.join("<br>") + "</blockquote>");
+        continue;
+      }
+      if (/^- /.test(line)) {
+        var items = [];
+        while (i < lines.length && /^- /.test(lines[i])) {
+          items.push("<li>" + inlineMd(lines[i].slice(2).trim()) + "</li>");
+          i++;
+        }
+        out.push('<ul class="md-list">' + items.join("") + "</ul>");
+        continue;
+      }
+      var para = [];
+      while (i < lines.length && !/^\s*$/.test(lines[i]) && !/^(#{1,2} |>|- )/.test(lines[i])) {
+        para.push(inlineMd(lines[i].trim()));
+        i++;
+      }
+      out.push("<p>" + para.join("<br>") + "</p>");
+    }
+    return out.join("\n");
+  }
+
+  function fetchMd(url) {
+    if (mdCache[url]) return Promise.resolve(mdCache[url]);
+    return fetch(url, { cache: "no-store" }).then(function (res) {
+      if (!res.ok) throw new Error("HTTP " + res.status);
+      return res.text();
+    }).then(function (text) {
+      mdCache[url] = text;
+      return text;
+    });
+  }
+
+  // navigator.clipboard를 쓸 수 없거나 거부될 때 textarea로 복사합니다.
+  function copyWithTextarea(text) {
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.setAttribute("readonly", "");
+    ta.style.position = "fixed";
+    ta.style.top = "0";
+    ta.style.left = "-9999px";
+    document.body.appendChild(ta);
+    ta.select();
+    var ok = false;
+    try { ok = document.execCommand("copy"); } catch (err) { ok = false; }
+    document.body.removeChild(ta);
+    return ok;
+  }
+
+  function copyText(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      return navigator.clipboard.writeText(text).then(function () {
+        return true;
+      }).catch(function () {
+        return copyWithTextarea(text);
+      });
+    }
+    return Promise.resolve(copyWithTextarea(text));
+  }
+
+  function setStatus(el, message) {
+    if (el) el.textContent = message;
+  }
+
+  function removeManualCopy(el) {
+    var box = el.parentNode.querySelector(".manual-copy");
+    if (box) box.parentNode.removeChild(box);
+  }
+
+  // 자동 복사가 끝내 되지 않으면 본문을 담은 textarea를 보여 주고 직접 복사하게 안내합니다.
+  function showManualCopy(el, text) {
+    removeManualCopy(el);
+    var box = document.createElement("div");
+    box.className = "manual-copy";
+    var guide = document.createElement("p");
+    guide.textContent = "자동으로 복사하지 못했어요. 아래 글을 길게 눌러 전체 선택한 뒤 복사해 주세요.";
+    var ta = document.createElement("textarea");
+    ta.value = text;
+    ta.rows = 8;
+    ta.setAttribute("readonly", "");
+    ta.setAttribute("aria-label", "복사할 지침 본문");
+    box.appendChild(guide);
+    box.appendChild(ta);
+    el.parentNode.insertBefore(box, el.nextSibling);
+    ta.focus();
+    ta.select();
+  }
+
+  // '본문 복사' 버튼
+  Array.prototype.forEach.call(document.querySelectorAll("[data-copy]"), function (btn) {
+    var statusEl = document.getElementById(btn.getAttribute("aria-describedby"));
+    btn.addEventListener("click", function () {
+      var url = btn.getAttribute("data-copy");
+      removeManualCopy(statusEl);
+      setStatus(statusEl, "본문을 불러오는 중…");
+      btn.disabled = true;
+      fetchMd(url).then(function (text) {
+        return copyText(text).then(function (copied) {
+          if (copied) {
+            setStatus(statusEl, "복사했어요! 피클 채팅에 그대로 붙여 넣어 주세요.");
+          } else {
+            setStatus(statusEl, "");
+            showManualCopy(statusEl, text);
+          }
+        });
+      }).catch(function () {
+        setStatus(statusEl, "본문을 불러오지 못했어요. '.md 다운로드'로 파일을 받아 주세요.");
+      }).then(function () {
+        btn.disabled = false;
+      });
+    });
+  });
+
+  // '내용 보기' 토글
+  Array.prototype.forEach.call(document.querySelectorAll("[data-md-toggle]"), function (btn) {
+    var body = document.getElementById(btn.getAttribute("aria-controls"));
+    btn.addEventListener("click", function () {
+      var expanded = btn.getAttribute("aria-expanded") === "true";
+      if (expanded) {
+        btn.setAttribute("aria-expanded", "false");
+        btn.textContent = "내용 보기";
+        body.hidden = true;
+        return;
+      }
+      btn.setAttribute("aria-expanded", "true");
+      btn.textContent = "내용 접기";
+      body.hidden = false;
+      if (body.getAttribute("data-loaded") === "true") return;
+      body.innerHTML = '<p class="guide-note">내용을 불러오는 중…</p>';
+      fetchMd(btn.getAttribute("data-md-toggle")).then(function (text) {
+        body.innerHTML = renderMarkdown(text);
+        body.setAttribute("data-loaded", "true");
+      }).catch(function () {
+        body.innerHTML = '<p class="guide-note">내용을 불러오지 못했어요. \'.md 다운로드\'로 파일을 받아 확인해 주세요.</p>';
+      });
+    });
+  });
+})();
+</script>
+
+</body>
+</html>
