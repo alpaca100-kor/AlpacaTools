@@ -39,9 +39,26 @@ async function convertToMp4(webmBlob) {
     inputData = null;
     inputBuffer = null;
     webmBlob = null;
-    await withTimeout(ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]), 30 * 60 * 1000, "MP4 인코딩 시간이 30분을 초과했습니다.");
+    const exitCode = await withTimeout(
+      ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]),
+      30 * 60 * 1000,
+      "MP4 인코딩 시간이 30분을 초과했습니다."
+    );
     checkExportCancelled();
+    if (exitCode !== 0) {
+      throw new Error("FFmpeg MP4 인코딩이 종료 코드 " + exitCode + "(으)로 실패했습니다.");
+    }
+
     const data = await withTimeout(ffmpeg.readFile("output.mp4"), 120000, "변환된 MP4 파일을 읽는 시간이 초과되었습니다.");
+    if (!data || data.length < 16) {
+      throw new Error("MP4 변환 결과가 너무 작거나 비어 있습니다.");
+    }
+    // ISO Base Media File Format의 대표적인 MP4 파일 시작 구조(ftyp box)를 확인합니다.
+    const hasFtypBox = data[4] === 0x66 && data[5] === 0x74 &&
+      data[6] === 0x79 && data[7] === 0x70;
+    if (!hasFtypBox) {
+      throw new Error("변환 결과가 올바른 MP4 파일 구조가 아닙니다.");
+    }
     const mp4 = new Blob([data],{type:"video/mp4"});
     if (!mp4.size) throw new Error("MP4 변환 결과가 비어 있습니다.");
     revokeUrl(getOutputUrl());
