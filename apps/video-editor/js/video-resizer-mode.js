@@ -136,7 +136,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     status.className = "ve-status" + (type ? " " + type : "");
   }
   function formatDuration(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) return "확인 불가";
+    if (!Number.isFinite(seconds) || seconds <= 0) return "확인 불가";
     const total = Math.floor(seconds);
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
