@@ -475,16 +475,28 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       buffer = null;
       ensureActive(token);
       logLines = [];
-      try {
-        await withTimeout(ffmpeg.exec(["-hide_banner","-i",inputName]),120000,"동영상 정보 분석 시간이 초과되었습니다.");
-      } catch (error) {
-        ensureActive(token);
-      }
+      // FFmpeg의 -i 단독 분석은 출력 파일이 없다는 이유로 종료 코드 1을
+      // 반환할 수 있습니다. 스트림 정보가 기록되었는지 별도로 확인합니다.
+      const probeExitCode = await withTimeout(
+        ffmpeg.exec(["-hide_banner","-i",inputName]),
+        120000,
+        "동영상 정보 분석 시간이 2분을 초과했습니다."
+      );
       ensureActive(token);
+      if (probeExitCode !== 0 && probeExitCode !== 1) {
+        throw new Error("FFmpeg 동영상 정보 분석이 종료 코드 " + probeExitCode + "(으)로 실패했습니다.");
+      }
       const videoLine = logLines.find(line => /Video:/i.test(line)) || "";
+      const probeText = logLines.join("\n");
+      if (/Invalid data found|Error opening input|No such file or directory|Permission denied/i.test(probeText)) {
+        throw new Error("FFmpeg가 원본 동영상 스트림을 읽지 못했습니다. 파일 손상 또는 코덱을 확인해주세요.");
+      }
       const sizeMatch = videoLine.match(/(\d{2,5})x(\d{2,5})(?=[\s,\[])/);
       if (!sizeMatch) {
         throw new Error("동영상 해상도를 확인할 수 없습니다. 파일 형식 또는 코덱을 확인해주세요.");
+      }
+      if (probeExitCode === 1 && !videoLine) {
+        throw new Error("FFmpeg가 영상 스트림 정보를 확인하지 못했습니다.");
       }
       let width = Number(sizeMatch[1]);
       let height = Number(sizeMatch[2]);
