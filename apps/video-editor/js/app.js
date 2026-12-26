@@ -144,7 +144,13 @@ function updateButtons() {
   const listLocked = exporting || previewBusy() || pendingImageImports > 0;
   const canRun = ready() && !listLocked;
   $("previewBtn").disabled = !canRun;
-  $("exportBtn").disabled = !canRun || Boolean(getSupportError());
+  const supportError = getSupportError();
+  $("exportBtn").disabled = !canRun || Boolean(supportError);
+  const supportNotice = $("supportNotice");
+  if (supportNotice) {
+    supportNotice.textContent = supportError || "";
+    supportNotice.classList.toggle("ve-hidden",!supportError);
+  }
   $("stopBtn").disabled = !previewBusy() || exporting;
   $("cancelExportBtn").disabled = !exporting;
   $("cancelExportBtn").classList.toggle("ve-hidden", !exporting);
