@@ -82,7 +82,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         '<div class="ve-field"><label for="trimMethod">자르기 방식</label><select id="trimMethod"><option value="accurate" selected>정밀하게 자르기 (재인코딩)</option><option value="fast">빠른 자르기 (무손실, 키프레임 기준)</option></select><p class="ve-note" id="trimMethodNote">지정한 시점에 맞춰 영상과 음성을 재인코딩합니다. 처리 시간이 더 걸릴 수 있습니다.</p></div>' +
         '<div class="ve-field"><label for="trimQuality">정밀 자르기 화질</label><select id="trimQuality"><option value="18">고화질 (파일 크기 큼)</option><option value="23" selected>균형 (권장)</option><option value="28">용량 우선 (파일 크기 작음)</option></select></div>' +
         '<div class="ve-trim-actions"><button class="ve-btn primary" id="trimStartButton" type="button" disabled>동영상 자르기 시작</button><button class="ve-btn danger" id="trimCancelButton" type="button" disabled>작업 중단</button></div>' +
-        '<div class="ve-trim-help">빠른 자르기는 재인코딩하지 않아 빠르지만 키프레임 위치에 따라 실제 시작 지점이 입력값과 다를 수 있습니다. 정확한 구간 추출이 필요하면 정밀하게 자르기를 선택하세요. 원본 영상과 음성 트랙을 유지하며 MP4로 저장합니다.</div>' +
+        '<div class="ve-trim-help">빠른 자르기는 MP4 컨테이너에서 복사할 수 있는 코덱에 한해 사용할 수 있으며, 키프레임 위치에 따라 실제 시작 지점이 입력값과 다를 수 있습니다. 호환되지 않는 코덱은 빠른 자르기가 자동으로 비활성화되므로 정밀 자르기를 이용해주세요.</div>' +
       '</section>' +
     '</div>' +
     '<section class="ve-panel" style="margin-top:16px">' +
