@@ -555,12 +555,19 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       const exitCode = await withTimeout(ffmpeg.exec(args),30 * 60 * 1000,"MP4 인코딩 시간이 30분을 초과했습니다.");
       ensureActive(token);
       if (exitCode !== 0) throw new Error("FFmpeg가 오류 코드 " + exitCode + "(으)로 종료되었습니다.");
-      const result = await withTimeout(ffmpeg.readFile("resized-output.mp4"),120000,"변환 결과 파일을 읽는 시간이 초과되었습니다.");
-      ensureActive(token);
-      const blob = new Blob([result],{type:"video/mp4"});
-      try { await ffmpeg.deleteFile("resized-output.mp4"); } catch (_) {}
-      if (!blob.size) throw new Error("MP4 변환 결과가 비어 있습니다.");
-      return blob;
+      try {
+        const result = await withTimeout(ffmpeg.readFile("resized-output.mp4"),120000,"변환 결과 파일을 읽는 시간이 초과되었습니다.");
+        ensureActive(token);
+        if (!result || !result.byteLength) throw new Error("MP4 변환 결과가 비어 있습니다.");
+        if (result.byteLength > 512 * 1024 * 1024) {
+          throw new Error("변환된 MP4 파일이 512MiB를 초과하여 브라우저 메모리 보호를 위해 저장을 중단했습니다.");
+        }
+        const blob = new Blob([result],{type:"video/mp4"});
+        if (!blob.size) throw new Error("MP4 변환 결과가 비어 있습니다.");
+        return blob;
+      } finally {
+        try { await ffmpeg.deleteFile("resized-output.mp4"); } catch (_) {}
+      }
     }
     function cancel() {
       operation++;
