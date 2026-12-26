@@ -210,9 +210,22 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     widthInput.value = String(evenDimension(width));
     heightInput.value = String(evenDimension(height));
   }
+  function nearestEvenDimension(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 2;
+    return Math.max(2,Math.min(4096,Math.round(number / 2) * 2));
+  }
   function applyPreset() {
     if (!sourceInfo) return;
     const portrait = sourceInfo.height > sourceInfo.width;
+    if (ratioInput.checked && presetInput.value !== "source" && presetInput.value !== "custom") {
+      const shortSide = Number(presetInput.value);
+      const ratio = sourceInfo.width / sourceInfo.height;
+      const width = portrait ? shortSide : nearestEvenDimension(shortSide * ratio);
+      const height = portrait ? nearestEvenDimension(shortSide / ratio) : shortSide;
+      setDimensions(width,height);
+      return;
+    }
     const values = {
       "360":portrait ? [360,640] : [640,360],
       "480":portrait ? [480,854] : [854,480],
@@ -353,7 +366,11 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   widthInput.addEventListener("change",() => normalizeCustomDimensions("width"));
   heightInput.addEventListener("change",() => normalizeCustomDimensions("height"));
   ratioInput.addEventListener("change",() => {
-    if (ratioInput.checked) normalizeCustomDimensions("width");
+    if (presetInput.value === "custom") {
+      if (ratioInput.checked) normalizeCustomDimensions("width");
+    } else {
+      applyPreset();
+    }
   });
   startButton.addEventListener("click",async() => {
     if (!resizeReady || !resizeEngine || !resizeFile || resizeBusy) return;
