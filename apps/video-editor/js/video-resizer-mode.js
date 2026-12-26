@@ -233,8 +233,32 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   function updateCustomDimension(changed) {
     if (!sourceInfo || !ratioInput.checked) return;
     const ratio = sourceInfo.width / sourceInfo.height;
-    if (changed === "width") setDimensions(widthInput.value,Math.round(Number(widthInput.value) / ratio));
-    else setDimensions(Math.round(Number(heightInput.value) * ratio),heightInput.value);
+    const editedValue = Number(changed === "width" ? widthInput.value : heightInput.value);
+    // Do not rewrite the field currently being typed into. Only update its paired dimension.
+    if (!Number.isFinite(editedValue) || editedValue <= 0) return;
+    if (changed === "width") {
+      heightInput.value = String(evenDimension(Math.round(editedValue / ratio)));
+    } else {
+      widthInput.value = String(evenDimension(Math.round(editedValue * ratio)));
+    }
+  }
+  function normalizeCustomDimensions(changed) {
+    if (!sourceInfo) return;
+    const width = Number(widthInput.value);
+    const height = Number(heightInput.value);
+    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) return;
+    if (ratioInput.checked) {
+      const ratio = sourceInfo.width / sourceInfo.height;
+      if (changed === "width") {
+        const normalizedWidth = evenDimension(width);
+        setDimensions(normalizedWidth,Math.round(normalizedWidth / ratio));
+      } else {
+        const normalizedHeight = evenDimension(height);
+        setDimensions(Math.round(normalizedHeight * ratio),normalizedHeight);
+      }
+    } else {
+      setDimensions(width,height);
+    }
   }
   function getOutputDimensions() {
     const width = evenDimension(widthInput.value);
@@ -346,6 +370,11 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   heightInput.addEventListener("input",() => {
     presetInput.value = "custom";
     updateCustomDimension("height");
+  });
+  widthInput.addEventListener("change",() => normalizeCustomDimensions("width"));
+  heightInput.addEventListener("change",() => normalizeCustomDimensions("height"));
+  ratioInput.addEventListener("change",() => {
+    if (ratioInput.checked) normalizeCustomDimensions("width");
   });
   startButton.addEventListener("click",async() => {
     if (!resizeReady || !resizeEngine || !resizeFile || resizeBusy) return;
