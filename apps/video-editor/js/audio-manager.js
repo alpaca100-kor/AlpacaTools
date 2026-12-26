@@ -1,4 +1,4 @@
-export function createAudioManager({videoEl,transitionVideoEl,bgAudio,getVideoAudioEnabled}) {
+export function createAudioManager({videoEl,transitionVideoEl,bgAudio,getVideoAudioEnabled,getVideoVolume = () => 1}) {
   let audioContext = null;
   let videoAudioNode = null;
   let transitionVideoAudioNode = null;
@@ -43,7 +43,9 @@ async function ensureAudioGraph() {
 }
 function setVideoAudioBlend(progress = 0, currentElement = videoEl, incomingElement = null) {
   const value = Math.max(0, Math.min(1, Number(progress) || 0));
-  const scale = getVideoAudioEnabled() ? 1 : 0;
+  const rawVolume = Number(getVideoVolume());
+  const volume = Number.isFinite(rawVolume) ? Math.max(0,Math.min(1,rawVolume)) : 1;
+  const scale = getVideoAudioEnabled() ? volume : 0;
   const currentGain = Math.cos(value * Math.PI / 2) * scale;
   const incomingGain = Math.sin(value * Math.PI / 2) * scale;
   if (currentElement === transitionVideoEl) {

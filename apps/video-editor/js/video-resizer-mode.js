@@ -136,7 +136,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     status.className = "ve-status" + (type ? " " + type : "");
   }
   function formatDuration(seconds) {
-    if (!Number.isFinite(seconds) || seconds < 0) return "확인 불가";
+    if (!Number.isFinite(seconds) || seconds <= 0) return "확인 불가";
     const total = Math.floor(seconds);
     const hours = Math.floor(total / 3600);
     const minutes = Math.floor((total % 3600) / 60);
@@ -210,9 +210,22 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     widthInput.value = String(evenDimension(width));
     heightInput.value = String(evenDimension(height));
   }
+  function nearestEvenDimension(value) {
+    const number = Number(value);
+    if (!Number.isFinite(number)) return 2;
+    return Math.max(2,Math.min(4096,Math.round(number / 2) * 2));
+  }
   function applyPreset() {
     if (!sourceInfo) return;
     const portrait = sourceInfo.height > sourceInfo.width;
+    if (ratioInput.checked && presetInput.value !== "source" && presetInput.value !== "custom") {
+      const shortSide = Number(presetInput.value);
+      const ratio = sourceInfo.width / sourceInfo.height;
+      const width = portrait ? shortSide : nearestEvenDimension(shortSide * ratio);
+      const height = portrait ? nearestEvenDimension(shortSide / ratio) : shortSide;
+      setDimensions(width,height);
+      return;
+    }
     const values = {
       "360":portrait ? [360,640] : [640,360],
       "480":portrait ? [480,854] : [854,480],
@@ -353,7 +366,11 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
   widthInput.addEventListener("change",() => normalizeCustomDimensions("width"));
   heightInput.addEventListener("change",() => normalizeCustomDimensions("height"));
   ratioInput.addEventListener("change",() => {
-    if (ratioInput.checked) normalizeCustomDimensions("width");
+    if (presetInput.value === "custom") {
+      if (ratioInput.checked) normalizeCustomDimensions("width");
+    } else {
+      applyPreset();
+    }
   });
   startButton.addEventListener("click",async() => {
     if (!resizeReady || !resizeEngine || !resizeFile || resizeBusy) return;
@@ -602,7 +619,13 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       setResizeStatus("브라우저 탭이 백그라운드로 이동하여 작업을 중단했습니다. 탭을 활성화한 상태에서 파일을 다시 선택해주세요.","error");
     }
   });
-  window.addEventListener("beforeunload",() => {
+  window.addEventListener("beforeunload",event => {
+    if (!resizeFile && !resizeBusy && !resizeOutputUrl) return;
+    event.preventDefault();
+    event.returnValue = "";
+  });
+  window.addEventListener("pagehide",event => {
+    if (event.persisted) return;
     if (resizeEngine) resizeEngine.dispose();
     if (resizePreviewUrl) URL.revokeObjectURL(resizePreviewUrl);
     if (resizeOutputUrl) URL.revokeObjectURL(resizeOutputUrl);

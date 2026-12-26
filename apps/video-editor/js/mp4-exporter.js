@@ -40,7 +40,7 @@ async function convertToMp4(webmBlob) {
     inputBuffer = null;
     webmBlob = null;
     const exitCode = await withTimeout(
-      ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","output.mp4"]),
+      ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-r","30","output.mp4"]),
       30 * 60 * 1000,
       "MP4 인코딩 시간이 30분을 초과했습니다."
     );
@@ -69,6 +69,7 @@ async function convertToMp4(webmBlob) {
     setOutputUrl(nextOutputUrl);
     downloadLink.href = nextOutputUrl;
     downloadLink.download = "alpaca-video.mp4";
+    downloadLink.textContent = "완성된 MP4 다운로드";
     downloadArea.style.display = "block";
     progressEl.value = 100;
     setStatus("MP4 제작이 완료되었습니다. 아래 링크에서 결과 영상을 저장하세요.","success");

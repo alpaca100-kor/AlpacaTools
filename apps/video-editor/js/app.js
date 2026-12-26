@@ -28,6 +28,7 @@ let imageItems = [];
 let audioUrl = "";
 let audioFile = null;
 let audioDuration = 0;
+let audioLoading = false;
 let outputUrl = "";
 let previewUrls = [];
 let previewFrame = 0;
@@ -37,6 +38,7 @@ let pendingImageImports = 0;
 let exporting = false;
 let activeSession = 0;
 let videoAudioEnabled = true;
+let internalDrag = null;
 
 // 브라우저 메모리 보호를 위한 상한값
 const MAX_INPUT_BYTES = 1024 * 1024 * 1024; // 미디어와 배경음악을 합산한 입력 파일 최대 1GB
@@ -47,7 +49,6 @@ const MAX_DECODED_IMAGE_BYTES = 256 * 1024 * 1024; // 이미지 디코딩 예상
 const MAX_SINGLE_VIDEO_BYTES = 512 * 1024 * 1024; // 기본 편집 동영상 파일 단일 상한 512MiB
 const MAX_CANVAS_DIMENSION = 4096; // 브라우저 Canvas 호환성을 위한 한 변의 상한
 const MAX_CANVAS_PIXELS = 1920 * 1080; // 출력 Canvas 총 픽셀 상한
-const RECORDING_BITRATE = 8000000; // MediaRecorder videoBitsPerSecond와 동일
 let activeFFmpeg = null;
 let exportCancelRequested = false;
 let backgroundVisibilityCancel = false;
@@ -60,7 +61,8 @@ const {
   videoTransitionAppearance,drawImageSequenceFrame,drawVideoSequenceFrame
 } = transitionEngine;
 const audioManager = createAudioManager({
-  videoEl,transitionVideoEl,bgAudio,getVideoAudioEnabled:()=>videoAudioEnabled
+  videoEl,transitionVideoEl,bgAudio,getVideoAudioEnabled:()=>videoAudioEnabled,
+  getVideoVolume:()=>Number($("audioVolume").value)/100
 });
 const {ensureAudioGraph,setVideoAudioBlend} = audioManager;
 const recorderTools = createRecorderTools({
@@ -86,7 +88,7 @@ const mediaManager = createMediaManager({
   isBusy:()=>previewBusy() || exporting || pendingImageImports > 0,
   beginPendingImageImport:()=>{pendingImageImports++;updateButtons();},
   endPendingImageImport:()=>{pendingImageImports=Math.max(0,pendingImageImports-1);updateButtons();},
-  renderList,updateButtons,setStatus,revokeUrl
+  renderList,updateButtons,setStatus,revokeUrl,onChange:markOutputStale
 });
 const addFiles = mediaManager.addFiles;
 const mp4Exporter = createMp4Exporter({
@@ -101,8 +103,22 @@ function setStatus(message, type = "") {
   statusEl.textContent = String(message || "");
   statusEl.className = "ve-status" + (type ? " " + type : "");
 }
+function markOutputStale() {
+  progressEl.classList.add("ve-hidden");
+  if (!outputUrl) return;
+  $("downloadLink").textContent = "이전에 만든 MP4 다운로드";
+  downloadArea.style.display = "block";
+}
 function revokeUrl(url) {
   if (url) { try { URL.revokeObjectURL(url); } catch (error) { console.warn("URL 정리 실패:", error); } }
+}
+function updateAudioFileInfo() {
+  const info = $("audioFileInfo");
+  const name = $("audioFileName");
+  if (!info || !name) return;
+  const hasAudio = Boolean(audioFile && audioUrl);
+  name.textContent = hasAudio ? audioFile.name : "";
+  info.classList.toggle("ve-hidden",!hasAudio);
 }
 function stopStreamTracks(...streams) {
   streams.filter(Boolean).forEach(stream => {
@@ -128,18 +144,33 @@ function updateButtons() {
   const listLocked = exporting || previewBusy() || pendingImageImports > 0;
   const canRun = ready() && !listLocked;
   $("previewBtn").disabled = !canRun;
-  $("exportBtn").disabled = !canRun || Boolean(getSupportError());
+  const supportError = getSupportError();
+  $("exportBtn").disabled = !canRun || Boolean(supportError);
+  const supportNotice = $("supportNotice");
+  if (supportNotice) {
+    supportNotice.textContent = supportError || "";
+    supportNotice.classList.toggle("ve-hidden",!supportError);
+  }
   $("stopBtn").disabled = !previewBusy() || exporting;
   $("cancelExportBtn").disabled = !exporting;
   $("cancelExportBtn").classList.toggle("ve-hidden", !exporting);
   videoInput.disabled = listLocked;
   imageInput.disabled = listLocked;
-  audioInput.disabled = listLocked;
+  audioInput.disabled = listLocked || audioLoading;
+  const removeAudioButton = $("removeAudioBtn");
+  if (removeAudioButton) removeAudioButton.disabled = listLocked || audioLoading || !audioFile;
   $("sourceMode").disabled = listLocked;
   document.querySelectorAll(".ve-mode-button, #mobileSourceMode").forEach(control => { control.disabled = listLocked; });
   document.querySelectorAll(".ve-list .ve-item").forEach(row => {
     row.draggable = !listLocked;
-    row.querySelectorAll("button").forEach(control => { control.disabled = listLocked; });
+    const itemCount = row.dataset.kind === "videos" ? videoItems.length : imageItems.length;
+    const itemIndex = Number(row.dataset.index);
+    row.querySelectorAll("button[data-action]").forEach(control => {
+      const action = control.dataset.action;
+      const boundaryDisabled = (action === "up" && itemIndex === 0) ||
+        (action === "down" && itemIndex === itemCount - 1);
+      control.disabled = listLocked || boundaryDisabled;
+    });
     const effectSelect = row.querySelector('select[data-transition="effect"]');
     row.querySelectorAll('select[data-transition]').forEach(control => {
       const durationDisabled = control.dataset.transition === "duration" && effectSelect && effectSelect.value === "none";
@@ -180,22 +211,32 @@ function renderList(kind) {
   target.querySelectorAll(".ve-item").forEach(row => {
     row.addEventListener("dragstart", event => {
       if (previewBusy() || exporting || pendingImageImports > 0) { event.preventDefault(); return; }
-      event.dataTransfer.setData("text/plain", row.dataset.index);
+      const dragIndex = Number(row.dataset.index);
+      if (!Number.isInteger(dragIndex)) { event.preventDefault(); return; }
+      internalDrag = {kind,index:dragIndex};
+      event.dataTransfer.setData("text/plain", String(dragIndex));
       event.dataTransfer.effectAllowed = "move";
       row.classList.add("dragging");
     });
-    row.addEventListener("dragend", () => row.classList.remove("dragging"));
+    row.addEventListener("dragend", () => { internalDrag = null; row.classList.remove("dragging"); });
     row.addEventListener("dragover", event => { event.preventDefault(); if (previewBusy() || exporting || pendingImageImports > 0) return; row.classList.add("drag-over"); });
     row.addEventListener("dragleave", () => row.classList.remove("drag-over"));
     row.addEventListener("drop", event => {
       event.preventDefault(); row.classList.remove("drag-over");
       if (previewBusy() || exporting || pendingImageImports > 0) return;
-      const from = Number(event.dataTransfer.getData("text/plain"));
+      const drag = internalDrag;
+      internalDrag = null;
+      if (!drag || drag.kind !== kind) return;
+      const from = drag.index;
       const to = Number(row.dataset.index);
-      if (!Number.isInteger(from) || from === to) return;
       const list = kind === "videos" ? videoItems : imageItems;
-      const moved = list.splice(from, 1)[0]; list.splice(to, 0, moved);
+      if (!Number.isInteger(from) || from < 0 || from >= list.length ||
+          !Number.isInteger(to) || to < 0 || to >= list.length || from === to) return;
+      const moved = list.splice(from, 1)[0];
+      if (!moved) return;
+      list.splice(to, 0, moved);
       renderList(kind); updateButtons();
+      markOutputStale();
     });
     row.querySelectorAll("button").forEach(button => button.addEventListener("click", () => {
       if (previewBusy() || exporting || pendingImageImports > 0) return;
@@ -205,6 +246,7 @@ function renderList(kind) {
       if (action === "up" && index > 0) [list[index - 1], list[index]] = [list[index], list[index - 1]];
       if (action === "down" && index < list.length - 1) [list[index + 1], list[index]] = [list[index], list[index + 1]];
       renderList(kind); updateButtons();
+      markOutputStale();
       setStatus("목록을 업데이트했습니다.");
     }));
     row.querySelectorAll("select[data-transition]").forEach(select => select.addEventListener("change", () => {
@@ -221,6 +263,7 @@ function renderList(kind) {
         item.transitionDuration = Number(select.value) || 1;
       }
       if (previewRunning) stopPreview();
+      markOutputStale();
       setStatus((index + 1) + "번 장면과 " + (index + 2) + "번 장면 사이의 전환 설정을 변경했습니다.");
     }));
   });
@@ -244,6 +287,7 @@ function syncModeNavigation() {
 }
 function setModeUI() {
   if (previewBusy() || exporting || pendingImageImports > 0) { updateButtons(); return; }
+  markOutputStale();
   const images = currentMode() === "images";
   syncModeNavigation();
   $("videoSourceField").classList.toggle("ve-hidden", images);
@@ -416,7 +460,8 @@ function setExporting(value) {
   // Lock every editor control inside the actual application wrapper.
   // Keep the cancel button available so a running export can always be stopped.
   document.querySelectorAll(".ve-wrap input,.ve-wrap select,.ve-wrap button").forEach(control => {
-    if (control.id !== "cancelExportBtn") control.disabled = value;
+    const independentModePanel = control.closest(".ve-trim-panel, .ve-resize-panel");
+    if (control.id !== "cancelExportBtn" && !independentModePanel) control.disabled = value;
   });
   updateButtons();
 }
@@ -449,6 +494,7 @@ async function exportVideo() {
   const supportError = getSupportError();
   if (supportError) { setStatus(supportError, "error"); return; }
   stopPreview();
+  markOutputStale();
   const snapshot = {mode:currentMode(),videos:videoItems.map(item=>({...item})),images:imageItems.map(item=>({...item})),slideSeconds:Number($("slideDuration").value)||3,
     fit:$("fitMode").value,volume:Number($("audioVolume").value)/100,mute:$("muteSource").checked,resolution:$("resolution").value,audioUrl,audioFile,audioDuration};
   const selectedFiles = snapshot.mode === "videos" ? snapshot.videos.map(item => item.file) : snapshot.images.map(item => item.file);
@@ -465,7 +511,7 @@ async function exportVideo() {
   }
   exportCancelRequested = false;
   setExporting(true);
-  progressEl.classList.remove("ve-hidden"); progressEl.value = 0; downloadArea.style.display = "none";
+  progressEl.classList.remove("ve-hidden"); progressEl.value = 0;
   const chunks = [];
   let recordedBytes = 0;
   let recordingLimitError = null;
@@ -477,6 +523,7 @@ async function exportVideo() {
     const first = snapshot.mode === "videos" ? snapshot.videos[0] : snapshot.images[0];
     const dims = getCanvasDimensions(snapshot.mode, snapshot.mode === "videos" ? snapshot.videos : snapshot.images);
     applyCanvasDimensions(dims.width,dims.height);
+    const recordingBitrate = dims.width * dims.height > 1280 * 720 ? 8000000 : 5000000;
     setStatus("출력 화면 준비 완료: " + dims.width + "×" + dims.height + (dims.portrait ? " (세로형)" : " (가로형)") + ". 미디어를 처리하고 있습니다.");
     const imageTimeline = snapshot.mode === "images" ? buildImageTimeline(snapshot.images,snapshot.slideSeconds) : null;
     const totalDuration = snapshot.mode === "images" ? imageTimeline.total : videoTimelineDuration(snapshot.videos);
@@ -484,7 +531,7 @@ async function exportVideo() {
     // Video sources have a useful bitrate-based preflight estimate. A still-image
     // slideshow is content-dependent and is checked against actual recorder chunks instead.
     if (snapshot.mode === "videos") {
-      const estimatedRecordingBytes = totalDuration * RECORDING_BITRATE / 8;
+      const estimatedRecordingBytes = totalDuration * recordingBitrate / 8;
       if (estimatedRecordingBytes > MAX_RECORDED_BYTES) {
         throw new Error("동영상 길이와 설정 비트레이트를 기준으로 예상한 녹화 용량이 512MiB를 초과합니다. 영상 길이를 줄이거나 낮은 해상도로 다시 시도해주세요.");
       }
@@ -503,7 +550,7 @@ async function exportVideo() {
     const tracks = [...canvasStream.getVideoTracks(), ...audioTracks];
     combinedStream = new MediaStream(tracks);
     const mime = supportedRecorderType();
-    recorder = new MediaRecorder(combinedStream,{mimeType:mime,videoBitsPerSecond:RECORDING_BITRATE});
+    recorder = new MediaRecorder(combinedStream,{mimeType:mime,videoBitsPerSecond:recordingBitrate});
     recorder.ondataavailable = event => {
       if (!event.data || !event.data.size || recordingLimitError) return;
       recordedBytes += event.data.size;
@@ -646,7 +693,8 @@ audioInput.addEventListener("change",event=>{
     return;
   }
   const nextUrl = URL.createObjectURL(file);
-  audioInput.disabled = true;
+  audioLoading = true;
+  updateButtons();
   (async()=>{
     try {
       const metadata = await validateAudioFile(nextUrl,file.name);
@@ -660,15 +708,34 @@ audioInput.addEventListener("change",event=>{
       bgAudio.src = audioUrl;
       bgAudio.load();
       revokeUrl(previousUrl);
+      updateAudioFileInfo();
+      markOutputStale();
       setStatus("배경음악을 확인하고 추가했습니다: "+file.name);
     } catch(error) {
       revokeUrl(nextUrl);
       setStatus(error && error.message ? error.message : "오디오 파일을 읽지 못했습니다.","error");
     } finally {
-      audioInput.disabled = exporting || previewBusy() || pendingImageImports > 0;
+      audioLoading = false;
       audioInput.value = "";
+      updateButtons();
     }
   })();
+});
+$("removeAudioBtn").addEventListener("click",()=>{
+  if (audioLoading || previewBusy() || exporting || pendingImageImports > 0 || !audioFile) return;
+  bgAudio.pause();
+  bgAudio.removeAttribute("src");
+  bgAudio.load();
+  const previousUrl = audioUrl;
+  audioUrl = "";
+  audioFile = null;
+  audioDuration = 0;
+  audioInput.value = "";
+  revokeUrl(previousUrl);
+  updateAudioFileInfo();
+  markOutputStale();
+  updateButtons();
+  setStatus("배경음악을 제거했습니다. MP4 제작 시 원본 동영상 소리를 사용할 수 있습니다.","success");
 });
 
 function activateBaseMode(mode) {
@@ -683,8 +750,10 @@ $("cancelExportBtn").addEventListener("click",cancelExport);
 $("audioVolume").addEventListener("input",()=>{
   $("audioVolumeValue").textContent=$("audioVolume").value+"%";
   if (!exporting) bgAudio.volume=Number($("audioVolume").value)/100;
+  markOutputStale();
 });
-$("fitMode").addEventListener("change",()=>{if(previewRunning)setStatus("화면 맞춤 설정은 다음 미리보기부터 적용됩니다.");});
+$("fitMode").addEventListener("change",()=>{markOutputStale();if(previewRunning)setStatus("화면 맞춤 설정은 다음 미리보기부터 적용됩니다.");});
+["resolution","slideDuration","muteSource"].forEach(id => $(id).addEventListener("change",markOutputStale));
 window.addEventListener("resize",()=>updatePreviewStageSize());
 document.addEventListener("visibilitychange",()=>{
   if (!document.hidden) return;
@@ -697,7 +766,15 @@ document.addEventListener("visibilitychange",()=>{
     setStatus("브라우저 탭이 백그라운드로 이동하여 미리보기를 중지했습니다.","error");
   }
 });
-window.addEventListener("beforeunload",()=>{
+window.addEventListener("beforeunload",event=>{
+  const hasWork = videoItems.length > 0 || imageItems.length > 0 || Boolean(audioFile) ||
+    Boolean(outputUrl) || exporting || previewBusy() || pendingImageImports > 0 || audioLoading;
+  if (!hasWork) return;
+  event.preventDefault();
+  event.returnValue = "";
+});
+window.addEventListener("pagehide",event=>{
+  if (event.persisted) return;
   stopPreview();
   stopMediaPlayback();
   stopStreamTracks(audioManager.audioDestination && audioManager.audioDestination.stream);
