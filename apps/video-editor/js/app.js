@@ -60,7 +60,8 @@ const {
   videoTransitionAppearance,drawImageSequenceFrame,drawVideoSequenceFrame
 } = transitionEngine;
 const audioManager = createAudioManager({
-  videoEl,transitionVideoEl,bgAudio,getVideoAudioEnabled:()=>videoAudioEnabled
+  videoEl,transitionVideoEl,bgAudio,getVideoAudioEnabled:()=>videoAudioEnabled,
+  getVideoVolume:()=>Number($("audioVolume").value)/100
 });
 const {ensureAudioGraph,setVideoAudioBlend} = audioManager;
 const recorderTools = createRecorderTools({
