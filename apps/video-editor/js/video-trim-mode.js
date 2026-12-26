@@ -1,4 +1,5 @@
 import {formatBytes,hasExpectedFileType} from "./media-utils.js";
+import {registerEditorMode} from "./mode-manager.js";
 
 const $ = id => document.getElementById(id);
 const workarea = document.querySelector(".ve-workarea");
@@ -208,28 +209,18 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     progress.classList.add("ve-hidden");
     setBusy(false);
   }
-  function syncNavigation(mode) {
-    document.querySelectorAll(".ve-mode-button").forEach(button => {
-      const active = button.dataset.mode === mode;
-      button.classList.toggle("is-active",active);
-      button.setAttribute("aria-pressed",String(active));
-    });
-    mobileMode.value = mode;
-  }
   function activateMode() {
     if (trimBusy || trimModeActive) return;
     trimModeActive = true;
-    sourceMode.value = sourceMode.value === "videos" ? "images" : "videos";
     workarea.classList.add("ve-trim-mode-active");
     panel.classList.remove("ve-hidden");
     bottomFrame.classList.add("ve-hidden");
     modeHeading.textContent = "동영상 자르기";
     modeDescription.textContent = "미리보기에서 원하는 시작·종료 지점을 지정하고 필요한 구간만 MP4로 저장합니다.";
     headerDescription.textContent = "동영상에서 원하는 구간을 선택해 빠르게 또는 정밀하게 잘라낼 수 있습니다.";
-    syncNavigation("trim");
     if (!trimFile) setStatus("동영상 파일을 선택하면 미리보기와 구간 선택을 시작할 수 있습니다.");
   }
-  function deactivateMode(mode) {
+  function deactivateMode() {
     if (!trimModeActive || trimBusy) return;
     trimModeActive = false;
     clearAll();
@@ -237,19 +228,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     workarea.classList.remove("ve-trim-mode-active");
     bottomFrame.classList.remove("ve-hidden");
     headerDescription.textContent = "동영상 이어붙이기와 이미지 슬라이드쇼를 한 화면에서 간편하게 제작할 수 있습니다.";
-    sourceMode.value = mode;
-    sourceMode.dispatchEvent(new Event("change",{bubbles:true}));
-    syncNavigation(mode);
   }
-
-  document.querySelectorAll(".ve-mode-button").forEach(button => button.addEventListener("click",() => {
-    if (button.dataset.mode === "trim") activateMode();
-    else if (trimModeActive) deactivateMode(button.dataset.mode);
-  }));
-  mobileMode.addEventListener("change",event => {
-    if (event.target.value === "trim") activateMode();
-    else if (trimModeActive) deactivateMode(event.target.value);
-  });
 
   fileInput.addEventListener("change",async event => {
     const file = event.target.files && event.target.files[0];
@@ -496,6 +475,12 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
     function dispose() { cancel(); }
     return {load,trim,cancel,dispose};
   }
+
+  registerEditorMode("trim",{
+    isBusy:()=>trimBusy,
+    activate:()=>activateMode(),
+    deactivate:()=>deactivateMode()
+  });
 
   document.addEventListener("visibilitychange",() => {
     if (document.hidden && trimBusy) {
