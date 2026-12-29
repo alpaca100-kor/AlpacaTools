@@ -346,7 +346,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       const message = error && error.message ? error.message : String(error);
       const lowerMessage = message.toLowerCase();
       setResizeStatus(lowerMessage.includes("ffmpeg") || lowerMessage.includes("worker") || lowerMessage.includes("wasm") || lowerMessage.includes("fetch") || lowerMessage.includes("import")
-        ? "변환 엔진을 불러오지 못했습니다. 인터넷 연결과 CDN 접근을 확인해주세요. (" + message + ")"
+        ? "변환 엔진을 불러오지 못했습니다. 인터넷 연결과 CDN (network, firewall, ad-block settings) 접근을 확인해주세요. (" + message + ")"
         : "동영상 정보를 읽지 못했습니다. 파일 손상 여부와 지원 형식을 확인해주세요. (" + message + ")","error");
     } finally {
       if (taskId === resizeGeneration) setBusy(false);
@@ -463,7 +463,14 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       let timer;
       return Promise.race([
         promise,
-        new Promise((_,reject) => { timer = setTimeout(() => reject(new Error(message)),timeoutMs); })
+        new Promise((_,reject) => { timer = setTimeout(() => {
+          operation++;
+          progressCallback = null;
+          if (ffmpeg) { try { ffmpeg.terminate(); } catch (error) { console.warn("FFmpeg timeout termination failed:",error); } }
+          ffmpeg = null;
+          inputName = "";
+          reject(new Error(message));
+        },timeoutMs); })
       ]).finally(() => clearTimeout(timer));
     }
     // FFmpeg 스트림 로그의 "Video: h264 (High) (avc1 / 0x31637661)," 같은 원문에서
@@ -487,9 +494,12 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         if (token === operation && Number.isFinite(value) && progressCallback) progressCallback(value);
       });
       const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
+      const [coreURL,wasmURL] = await withTimeout(Promise.all([
+        toBlobURL(base + "/ffmpeg-core.js","text/javascript"),
+        toBlobURL(base + "/ffmpeg-core.wasm","application/wasm")
+      ]),120000,"CDN request timed out. Check network, firewall, and ad-block settings.");
       await withTimeout(ffmpeg.load({
-        coreURL:await toBlobURL(base + "/ffmpeg-core.js","text/javascript"),
-        wasmURL:await toBlobURL(base + "/ffmpeg-core.wasm","application/wasm"),
+        coreURL,wasmURL,
         classWorkerURL:new URL("../ffmpeg-worker.js",import.meta.url).href
       }),120000,"FFmpeg 변환 엔진을 2분 안에 불러오지 못했습니다.");
       ensureActive(token);
@@ -577,7 +587,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       ];
       if (options.fps === "source") args.push("-fps_mode","passthrough");
       else args.push("-fps_mode","cfr");
-      args.push("-f","mp4","resized-output.mp4");
+      args.push("-fs","536870912","-f","mp4","resized-output.mp4");
       const exitCode = await withTimeout(ffmpeg.exec(args),30 * 60 * 1000,"MP4 인코딩 시간이 30분을 초과했습니다.");
       ensureActive(token);
       if (exitCode !== 0) throw new Error("FFmpeg가 오류 코드 " + exitCode + "(으)로 종료되었습니다.");

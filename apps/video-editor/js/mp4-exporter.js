@@ -2,11 +2,11 @@ export function createMp4Exporter({
   checkExportCancelled,isCancelRequested,getActiveFFmpeg,setActiveFFmpeg,
   progressEl,setStatus,revokeUrl,getOutputUrl,setOutputUrl,downloadLink,downloadArea
 }) {
-function withTimeout(promise, timeoutMs, message) {
+function withTimeout(promise, timeoutMs, message, onTimeout) {
   let timer;
   return Promise.race([
     promise,
-    new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(message)), timeoutMs); })
+    new Promise((_, reject) => { timer = setTimeout(() => { try { if (onTimeout) onTimeout(); } finally { reject(new Error(message)); } }, timeoutMs); })
   ]).finally(() => clearTimeout(timer));
 }
 async function convertToMp4(webmBlob) {
@@ -25,31 +25,34 @@ async function convertToMp4(webmBlob) {
       setStatus("MP4 인코딩 중: "+Math.floor(value*100)+"%");
     });
     const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
+    const [coreURL,wasmURL] = await withTimeout(Promise.all([
+      toBlobURL(base+"/ffmpeg-core.js","text/javascript"),
+      toBlobURL(base+"/ffmpeg-core.wasm","application/wasm")
+    ]), 120000, "CDN request timed out. Check network, firewall, and ad-block settings.", () => ffmpeg.terminate());
     await withTimeout(ffmpeg.load({
-      coreURL:await toBlobURL(base+"/ffmpeg-core.js","text/javascript"),
-      wasmURL:await toBlobURL(base+"/ffmpeg-core.wasm","application/wasm"),
+      coreURL,wasmURL,
       classWorkerURL:new URL("./ffmpeg-worker.js",window.location.href).href
-    }), 120000, "MP4 변환 엔진을 2분 안에 불러오지 못했습니다.");
+    }), 120000, "MP4 변환 엔진을 2분 안에 불러오지 못했습니다.", () => ffmpeg.terminate());
     checkExportCancelled();
-    inputBuffer = await withTimeout(webmBlob.arrayBuffer(), 120000, "녹화 파일을 메모리에 읽는 시간이 초과되었습니다.");
+    inputBuffer = await withTimeout(webmBlob.arrayBuffer(), 120000, "녹화 파일을 메모리에 읽는 시간이 초과되었습니다.", () => ffmpeg.terminate());
     inputData = new Uint8Array(inputBuffer);
-    await withTimeout(ffmpeg.writeFile("input.webm",inputData), 120000, "녹화 파일을 변환 엔진에 전달하는 시간이 초과되었습니다.");
+    await withTimeout(ffmpeg.writeFile("input.webm",inputData), 120000, "녹화 파일을 변환 엔진에 전달하는 시간이 초과되었습니다.", () => ffmpeg.terminate());
     checkExportCancelled();
     // FFmpeg 가상 파일 시스템에 기록한 뒤 JS 측 입력 버퍼 참조를 해제합니다.
     inputData = null;
     inputBuffer = null;
     webmBlob = null;
     const exitCode = await withTimeout(
-      ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-r","30","output.mp4"]),
+      ffmpeg.exec(["-i","input.webm","-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","ultrafast","-pix_fmt","yuv420p","-c:a","aac","-b:a","192k","-movflags","+faststart","-r","30","-fs","536870912","output.mp4"]),
       30 * 60 * 1000,
-      "MP4 인코딩 시간이 30분을 초과했습니다."
+      "MP4 encoding timed out after 30 minutes.", () => ffmpeg.terminate()
     );
     checkExportCancelled();
     if (exitCode !== 0) {
       throw new Error("FFmpeg MP4 인코딩이 종료 코드 " + exitCode + "(으)로 실패했습니다.");
     }
 
-    const data = await withTimeout(ffmpeg.readFile("output.mp4"), 120000, "변환된 MP4 파일을 읽는 시간이 초과되었습니다.");
+    const data = await withTimeout(ffmpeg.readFile("output.mp4"), 120000, "변환된 MP4 파일을 읽는 시간이 초과되었습니다.", () => ffmpeg.terminate());
     if (!data || data.length < 16) {
       throw new Error("MP4 변환 결과가 너무 작거나 비어 있습니다.");
     }

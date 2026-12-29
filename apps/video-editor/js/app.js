@@ -691,7 +691,7 @@ function friendlyError(error) {
   const message = error && error.message ? error.message : String(error);
   const lower = message.toLowerCase();
   if (lower.includes("memory")) return "메모리가 부족합니다. 파일 수나 영상 길이, 해상도를 줄여 다시 시도해주세요.";
-  if (lower.includes("worker") || lower.includes("wasm") || lower.includes("ffmpeg") || lower.includes("fetch") || lower.includes("import")) return "MP4 변환 엔진을 불러오지 못했습니다. 인터넷 연결과 CDN 접근을 확인해주세요. ("+message+")";
+  if (lower.includes("worker") || lower.includes("wasm") || lower.includes("ffmpeg") || lower.includes("fetch") || lower.includes("import")) return "MP4 변환 엔진을 불러오지 못했습니다. 인터넷 연결과 CDN (network, firewall, ad-block settings) 접근을 확인해주세요. ("+message+")";
   if (lower.includes("notallowederror")) return "브라우저가 미디어 재생을 차단했습니다. 미리보기 또는 변환 버튼을 다시 눌러주세요.";
   if (lower.includes("decode") || lower.includes("demux")) return "영상 또는 오디오 디코딩에 실패했습니다. 파일 손상 여부와 브라우저 코덱 지원을 확인해주세요.";
   if (lower.includes("timeout") || lower.includes("시간이 초과") || lower.includes("완료되지 않았습니다")) return "미디어 처리 시간이 초과되었습니다. 파일 크기나 영상 길이를 줄인 뒤 다시 시도해주세요. (" + message + ")";

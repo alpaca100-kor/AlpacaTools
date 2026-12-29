@@ -303,7 +303,7 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       trimEngine = null;
       trimReady = false;
       progress.classList.add("ve-hidden");
-      setStatus("동영상 준비에 실패했습니다. 파일 형식, 코덱 및 CDN 연결을 확인해주세요. (" + (error.message || error) + ")","error");
+      setStatus("동영상 준비에 실패했습니다. 파일 형식, 코덱 및 CDN (network, firewall, ad-block settings) 연결을 확인해주세요. (" + (error.message || error) + ")","error");
     } finally {
       if (taskId === trimGeneration) setBusy(false);
     }
@@ -445,7 +445,14 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       let timer;
       return Promise.race([
         promise,
-        new Promise((_,reject) => { timer = setTimeout(() => reject(new Error(message)),timeoutMs); })
+        new Promise((_,reject) => { timer = setTimeout(() => {
+          operation++;
+          progressCallback = null;
+          if (ffmpeg) { try { ffmpeg.terminate(); } catch (error) { console.warn("FFmpeg timeout termination failed:",error); } }
+          ffmpeg = null;
+          inputName = "";
+          reject(new Error(message));
+        },timeoutMs); })
       ]).finally(() => clearTimeout(timer));
     }
     async function load(file,onProgress) {
@@ -478,9 +485,12 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
         }
       });
       const base = "https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.6/dist/esm";
+      const [coreURL,wasmURL] = await withTimeout(Promise.all([
+        toBlobURL(base + "/ffmpeg-core.js","text/javascript"),
+        toBlobURL(base + "/ffmpeg-core.wasm","application/wasm")
+      ]),120000,"CDN request timed out. Check network, firewall, and ad-block settings.");
       await withTimeout(ffmpeg.load({
-        coreURL:await toBlobURL(base + "/ffmpeg-core.js","text/javascript"),
-        wasmURL:await toBlobURL(base + "/ffmpeg-core.wasm","application/wasm"),
+        coreURL,wasmURL,
         classWorkerURL:new URL("../ffmpeg-worker.js",import.meta.url).href
       }),120000,"FFmpeg 변환 엔진을 2분 안에 불러오지 못했습니다.");
       ensureActive(token);
@@ -556,12 +566,12 @@ if (!workarea || !settingsGrid || !modeList || !mobileMode || !sourceMode || !bo
       let args;
       if (options.method === "fast") {
         args = ["-y","-hide_banner","-ss",start.toFixed(3),"-i",inputName,"-t",(end-start).toFixed(3),
-          "-map","0:v:0","-map","0:a?","-c","copy","-avoid_negative_ts","make_zero","-movflags","+faststart","-f","mp4",outputName];
+          "-map","0:v:0","-map","0:a?","-c","copy","-avoid_negative_ts","make_zero","-movflags","+faststart","-fs","536870912","-f","mp4",outputName];
       } else {
         args = ["-y","-hide_banner","-i",inputName,"-ss",start.toFixed(3),"-t",(end-start).toFixed(3),
           "-map","0:v:0","-map","0:a?","-c:v","libx264","-preset","veryfast","-crf",String(options.crf),
           "-pix_fmt","yuv420p","-threads","2","-c:a","aac","-b:a","192k","-map_metadata","0",
-          "-movflags","+faststart","-max_muxing_queue_size","2048","-f","mp4",outputName];
+          "-movflags","+faststart","-max_muxing_queue_size","2048","-fs","536870912","-f","mp4",outputName];
       }
       try {
         const exitCode = await withTimeout(ffmpeg.exec(args),30*60*1000,"동영상 자르기 작업이 30분을 초과했습니다.");
